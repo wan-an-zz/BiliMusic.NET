@@ -15,7 +15,7 @@ namespace BiliMusicDotNet.Tests;
 public sealed class MusicUrlTests
 {
     [Fact]
-    public async Task 解析_选择第一个分片并回填元数据()
+    public async Task 解析_选择最高带宽并回填元数据()
     {
         var (service, _, _) = Create();
 
@@ -23,8 +23,9 @@ public sealed class MusicUrlTests
 
         Assert.Equal(MusicResponses.HighUrl, info.Url.ToString());
         Assert.Equal([MusicResponses.HighBackupUrl], info.BackupUrls.Select(uri => uri.ToString()));
-        Assert.Equal(64, info.Quality);
-        Assert.Equal("mp4720", info.Format);
+        Assert.Equal(30280, info.Quality);
+        Assert.Equal(192000, info.Bandwidth);
+        Assert.Equal("audio/mp4", info.MimeType);
         Assert.Equal(MusicResponses.Title, info.Track.Title);
         Assert.Equal(MusicResponses.Owner, info.Track.OwnerName);
         Assert.Equal(TimeSpan.FromSeconds(MusicResponses.DurationSeconds), info.Track.Duration);
@@ -65,7 +66,7 @@ public sealed class MusicUrlTests
     public async Task 解析_协议相对与http地址升级为https()
     {
         var segment = """
-            {"order":1,"url":"//cdn.example/a.mp4","backup_url":["http://cdn.example/b.mp4"]}
+            {"id":30280,"baseUrl":"//cdn.example/a.m4s","backupUrl":["http://cdn.example/b.m4s"],"bandwidth":1000,"mimeType":"audio/mp4"}
             """;
         var (service, _, _) = Create(uri => uri.Contains("/x/web-interface/view", StringComparison.Ordinal)
             ? MusicResponses.View()
@@ -73,14 +74,14 @@ public sealed class MusicUrlTests
 
         var info = await service.GetPlaybackUrlAsync(MusicResponses.Bv1, TestContext.Current.CancellationToken);
 
-        Assert.Equal("https://cdn.example/a.mp4", info.Url.ToString());
-        Assert.Equal("https://cdn.example/b.mp4", Assert.Single(info.BackupUrls).ToString());
+        Assert.Equal("https://cdn.example/a.m4s", info.Url.ToString());
+        Assert.Equal("https://cdn.example/b.m4s", Assert.Single(info.BackupUrls).ToString());
     }
 
     [Fact]
     public async Task 解析_没有音频流时抛业务异常()
     {
-        var playUrl = Responses.Json("""{"code":0,"message":"0","ttl":1,"data":{"quality":64,"format":"mp4720","durl":[]}}""");
+        var playUrl = Responses.Json("""{"code":0,"message":"0","ttl":1,"data":{"dash":{"audio":[]}}}""");
         var (service, _, _) = Create(uri => uri.Contains("/x/web-interface/view", StringComparison.Ordinal)
             ? MusicResponses.View()
             : playUrl);
@@ -182,17 +183,6 @@ public sealed class MusicUrlTests
 
         Assert.Equal(1, handler.ViewCount);
         Assert.All(results, info => Assert.Equal(MusicResponses.HighUrl, info.Url.ToString()));
-    }
-
-    [Fact]
-    public void BASS请求串_包含Referer与UA且不含Cookie()
-    {
-        var request = BassAudioEngine.BuildUrlRequest("https://cdn.example/a.m4s");
-
-        Assert.StartsWith("https://cdn.example/a.m4s\r\n", request, StringComparison.Ordinal);
-        Assert.Contains("Referer: https://www.bilibili.com\r\n", request, StringComparison.Ordinal);
-        Assert.Contains("User-Agent: ", request, StringComparison.Ordinal);
-        Assert.DoesNotContain("Cookie", request, StringComparison.OrdinalIgnoreCase);
     }
 
     private static (MusicService Service, FakeAudioEngine Audio, FakeBiliHandler Handler) Create(

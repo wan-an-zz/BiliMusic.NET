@@ -18,6 +18,9 @@ internal sealed class FakeAudioEngine : IAudioEngine
     /// <summary>下次 Load 要抛出的异常；为空表示成功。</summary>
     public Queue<Exception> LoadFailures { get; } = new();
 
+    /// <summary>是否支持从非零字节偏移建流；默认关闭，与真实文件回调实现一致。</summary>
+    public bool SupportsOffset { get; set; }
+
     /// <summary>Initialize 被调用的次数。</summary>
     public int InitializeCount { get; private set; }
 
@@ -62,6 +65,11 @@ internal sealed class FakeAudioEngine : IAudioEngine
     /// <inheritdoc />
     public long Load(string url, long offsetBytes = 0, TimeSpan basePosition = default)
     {
+        if (offsetBytes > 0 && !SupportsOffset)
+        {
+            throw new MusicPlaybackException("文件回调模式不支持从中间位置恢复。");
+        }
+
         if (LoadFailures.Count > 0)
         {
             throw LoadFailures.Dequeue();

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -17,7 +18,7 @@ namespace BiliMusicDotNet.Services;
 /// <see cref="IMusicService"/> 的默认实现：播放列表、地址解析、BASS 输出、预取与自动切歌都在这里收口。
 /// </summary>
 /// <remarks>
-/// 公开操作由一把信号量串行化；<see cref="StateChanged"/> 在持锁期间触发，处理器不要同步回调本服务。
+/// 公开操作由一把信号量串行化；事件在释放操作锁后派发，处理器仍应尽快返回。
 /// 播放地址只在内部解析，调用方通过播放方法间接使用。
 /// </remarks>
 public sealed class MusicService : IMusicService
@@ -42,14 +43,15 @@ public sealed class MusicService : IMusicService
     private readonly object _cacheGate = new();
     private readonly TimeSpan _cacheTtl;
 
+    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly ConcurrentQueue<Action> _notifications = new();
+
     private MusicTrack[] _playlistSnapshot = [];
     private MusicTrack? _current;
     private MusicPlaybackState _state = MusicPlaybackState.Idle;
-    private bool _hasPausedSnapshot;
-    private TimeSpan _pausedPosition;
-    private long _pausedBytes;
     private CancellationTokenSource? _prefetchCts;
     private string? _prefetchBvid;
+    private int _draining;
     private bool _disposed;
 
     /// <summary>由容器创建：默认 HTTP 传输与 BASS 引擎。</summary>
@@ -159,7 +161,7 @@ public sealed class MusicService : IMusicService
 
         if (_current is null && _playlist.Count > 0)
         {
-            await TryPlayCoreAsync(_playlist[0], cancellationToken).ConfigureAwait(false);
+            await TryPlayCoreAsync(_playlist[0], lease.Token).ConfigureAwait(false);
         }
         else
         {
@@ -180,9 +182,6 @@ public sealed class MusicService : IMusicService
         _audio.Unload();
         _current = null;
         _state = MusicPlaybackState.Idle;
-        _hasPausedSnapshot = false;
-        _pausedPosition = TimeSpan.Zero;
-        _pausedBytes = 0;
 
         _playlist.Clear();
         _playlist.AddRange(items.Select(bvid => new MusicTrack(bvid)));
@@ -190,7 +189,7 @@ public sealed class MusicService : IMusicService
 
         if (_playlist.Count > 0)
         {
-            await TryPlayCoreAsync(_playlist[0], cancellationToken).ConfigureAwait(false);
+            await TryPlayCoreAsync(_playlist[0], lease.Token).ConfigureAwait(false);
             return;
         }
 
@@ -206,7 +205,7 @@ public sealed class MusicService : IMusicService
         using var lease = await EnterAsync(cancellationToken).ConfigureAwait(false);
 
         var track = FindTrack(normalized);
-        return track is not null && await TrySelectCoreAsync(track, cancellationToken).ConfigureAwait(false);
+        return track is not null && await TrySelectCoreAsync(track, lease.Token).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -216,7 +215,7 @@ public sealed class MusicService : IMusicService
 
         return _state == MusicPlaybackState.Playing
             ? PauseCore()
-            : await TryResumeCoreAsync(cancellationToken).ConfigureAwait(false);
+            : await TryResumeCoreAsync(lease.Token).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -259,14 +258,14 @@ public sealed class MusicService : IMusicService
     public async Task<bool> ResumeAsync(CancellationToken cancellationToken = default)
     {
         using var lease = await EnterAsync(cancellationToken).ConfigureAwait(false);
-        return await TryResumeCoreAsync(cancellationToken).ConfigureAwait(false);
+        return await TryResumeCoreAsync(lease.Token).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async Task<bool> PlayNextAsync(CancellationToken cancellationToken = default)
     {
         using var lease = await EnterAsync(cancellationToken).ConfigureAwait(false);
-        return await PlayNextCoreAsync(cancellationToken).ConfigureAwait(false);
+        return await PlayNextCoreAsync(lease.Token).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -281,7 +280,7 @@ public sealed class MusicService : IMusicService
 
         if (_current is null)
         {
-            return await TryPlayCoreAsync(_playlist[0], cancellationToken).ConfigureAwait(false);
+            return await TryPlayCoreAsync(_playlist[0], lease.Token).ConfigureAwait(false);
         }
 
         var index = IndexOf(_current.Bvid);
@@ -290,7 +289,7 @@ public sealed class MusicService : IMusicService
             return false;
         }
 
-        return await TryPlayCoreAsync(_playlist[index - 1], cancellationToken).ConfigureAwait(false);
+        return await TryPlayCoreAsync(_playlist[index - 1], lease.Token).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -309,7 +308,7 @@ public sealed class MusicService : IMusicService
 
         if (IsNextTrack(normalized))
         {
-            var played = await PlayNextCoreAsync(cancellationToken).ConfigureAwait(false);
+            var played = await PlayNextCoreAsync(lease.Token).ConfigureAwait(false);
             if (played)
             {
                 MoveToFirst(normalized);
@@ -327,11 +326,12 @@ public sealed class MusicService : IMusicService
 
         if (_current is not null && string.Equals(_current.Bvid, normalized, StringComparison.Ordinal))
         {
+            SchedulePrefetch();
             return _state == MusicPlaybackState.Playing
-                || await TryResumeCoreAsync(cancellationToken).ConfigureAwait(false);
+                || await TryResumeCoreAsync(lease.Token).ConfigureAwait(false);
         }
 
-        return await TryPlayCoreAsync(track, cancellationToken).ConfigureAwait(false);
+        return await TryPlayCoreAsync(track, lease.Token).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -346,7 +346,7 @@ public sealed class MusicService : IMusicService
         {
             _playlist.Insert(0, new MusicTrack(normalized));
             PublishState();
-            return await TryPlayCoreAsync(_playlist[0], cancellationToken).ConfigureAwait(false);
+            return await TryPlayCoreAsync(_playlist[0], lease.Token).ConfigureAwait(false);
         }
 
         MoveToFirst(normalized);
@@ -357,10 +357,10 @@ public sealed class MusicService : IMusicService
         if (_current is not null && string.Equals(_current.Bvid, normalized, StringComparison.Ordinal))
         {
             return _state == MusicPlaybackState.Playing
-                || await TryResumeCoreAsync(cancellationToken).ConfigureAwait(false);
+                || await TryResumeCoreAsync(lease.Token).ConfigureAwait(false);
         }
 
-        return await TryPlayCoreAsync(_playlist[0], cancellationToken).ConfigureAwait(false);
+        return await TryPlayCoreAsync(_playlist[0], lease.Token).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -409,11 +409,12 @@ public sealed class MusicService : IMusicService
 
         if (_current is not null && string.Equals(_current.Bvid, first.Bvid, StringComparison.Ordinal))
         {
+            SchedulePrefetch();
             return _state == MusicPlaybackState.Playing
-                || await TryResumeCoreAsync(cancellationToken).ConfigureAwait(false);
+                || await TryResumeCoreAsync(lease.Token).ConfigureAwait(false);
         }
 
-        return await TryPlayCoreAsync(first, cancellationToken).ConfigureAwait(false);
+        return await TryPlayCoreAsync(first, lease.Token).ConfigureAwait(false);
     }
 
     /// <summary>解析播放地址；仅供服务内部、测试与探针诊断使用。</summary>
@@ -482,31 +483,33 @@ public sealed class MusicService : IMusicService
         }
 
         _disposed = true;
+        _disposeCts.Cancel();
         CancelPrefetch();
         _audio.PlaybackEnded -= OnPlaybackEnded;
 
-        if (_gate.Wait(TimeSpan.FromSeconds(5)))
+        if (!_gate.Wait(TimeSpan.FromSeconds(5)))
         {
-            try
-            {
-                _current = null;
-                _state = MusicPlaybackState.Idle;
-                _playlist.Clear();
-                RefreshSnapshot();
-                _audio.Unload();
-            }
-            finally
-            {
-                _gate.Release();
-            }
+            // 仍有操作在使用引擎；此时释放会造成 use-after-dispose，宁可延后到进程退出。
+            _logger.LogWarning("释放 MusicService 时仍有操作未结束，已跳过资源释放。");
+            return;
         }
-        else
+
+        try
         {
-            _logger.LogWarning("释放 MusicService 时等待操作锁超时。");
+            _current = null;
+            _state = MusicPlaybackState.Idle;
+            _playlist.Clear();
+            RefreshSnapshot();
+            _audio.Unload();
+        }
+        finally
+        {
+            _gate.Release();
         }
 
         _audio.Dispose();
         _http.Dispose();
+        _disposeCts.Dispose();
     }
 
     private static HttpClientHandler CreateDefaultHandler()
@@ -546,17 +549,28 @@ public sealed class MusicService : IMusicService
         return bvid.Trim();
     }
 
-    private async Task<IDisposable> EnterAsync(CancellationToken cancellationToken)
+    private async Task<GateLease> EnterAsync(CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCts.Token);
+        try
+        {
+            await _gate.WaitAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            linked.Dispose();
+            throw;
+        }
+
         if (_disposed)
         {
             _gate.Release();
+            linked.Dispose();
             throw new ObjectDisposedException(nameof(MusicService));
         }
 
-        return new GateLease(_gate);
+        return new GateLease(this, _gate, linked);
     }
 
     private async Task<bool> TrySelectCoreAsync(MusicTrack track, CancellationToken cancellationToken)
@@ -590,9 +604,8 @@ public sealed class MusicService : IMusicService
     private async Task SelectCoreAsync(MusicTrack track, CancellationToken cancellationToken)
     {
         var info = await GetPlaybackUrlAsync(track.Bvid, cancellationToken).ConfigureAwait(false);
-        _audio.Load(info.Url.ToString());
+        _audio.Load([info.Url, .. info.BackupUrls]);
         _current = UpsertTrack(info.Track);
-        _hasPausedSnapshot = false;
         _state = MusicPlaybackState.Paused;
         PublishState();
         SchedulePrefetch();
@@ -633,7 +646,6 @@ public sealed class MusicService : IMusicService
             }
 
             _state = MusicPlaybackState.Playing;
-            _hasPausedSnapshot = false;
             PublishState();
             SchedulePrefetch();
             return true;
@@ -659,24 +671,7 @@ public sealed class MusicService : IMusicService
         }
 
         var info = await GetPlaybackUrlAsync(_current.Bvid, cancellationToken).ConfigureAwait(false);
-        var offset = _hasPausedSnapshot ? _pausedBytes : 0;
-        var position = _hasPausedSnapshot && _pausedBytes > 0 ? _pausedPosition : TimeSpan.Zero;
-        var url = info.Url.ToString();
-
-        try
-        {
-            _audio.Load(url, offset, position);
-        }
-        catch (Exception ex) when (offset > 0)
-        {
-            _logger.LogWarning(
-                ex,
-                "从 {Bytes} 字节恢复 {Bvid} 失败，改为从头播放。",
-                offset,
-                _current.Bvid);
-            _audio.Load(url, 0, TimeSpan.Zero);
-        }
-
+        _audio.Load([info.Url, .. info.BackupUrls]);
         _audio.Play(false);
     }
 
@@ -709,9 +704,6 @@ public sealed class MusicService : IMusicService
             return false;
         }
 
-        _pausedBytes = _audio.PositionBytes;
-        _pausedPosition = _audio.Position;
-        _hasPausedSnapshot = true;
         _state = MusicPlaybackState.Paused;
         PublishState();
         return true;
@@ -826,26 +818,19 @@ public sealed class MusicService : IMusicService
 
     private void PublishState(string? message = null)
     {
-        var snapshot = RefreshSnapshot();
-        var handler = StateChanged;
-        if (handler is null)
-        {
-            return;
-        }
-
-        try
-        {
-            handler(this, new MusicStateChangedEventArgs(snapshot, _current, _state, message));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "StateChanged 事件处理器抛出异常。");
-        }
+        var args = new MusicStateChangedEventArgs(RefreshSnapshot(), _current, _state, message);
+        _notifications.Enqueue(() => Dispatch(StateChanged, args));
     }
 
     private void RaisePlaybackFailed(string bvid, Exception exception)
     {
-        var handler = PlaybackFailed;
+        var args = new MusicPlaybackFailedEventArgs(bvid, exception.Message, exception);
+        _notifications.Enqueue(() => Dispatch(PlaybackFailed, args));
+    }
+
+    private void Dispatch<T>(EventHandler<T>? handler, T args)
+        where T : EventArgs
+    {
         if (handler is null)
         {
             return;
@@ -853,11 +838,31 @@ public sealed class MusicService : IMusicService
 
         try
         {
-            handler(this, new MusicPlaybackFailedEventArgs(bvid, exception.Message, exception));
+            handler(this, args);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "PlaybackFailed 事件处理器抛出异常。");
+            _logger.LogError(ex, "{Event} 事件处理器抛出异常。", typeof(T).Name);
+        }
+    }
+
+    private void DrainNotifications()
+    {
+        if (Interlocked.Exchange(ref _draining, 1) == 1)
+        {
+            return;
+        }
+
+        try
+        {
+            while (_notifications.TryDequeue(out var notification))
+            {
+                notification();
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _draining, 0);
         }
     }
 
@@ -900,7 +905,6 @@ public sealed class MusicService : IMusicService
             if (index + 1 >= _playlist.Count)
             {
                 _state = MusicPlaybackState.Stopped;
-                _hasPausedSnapshot = false;
                 CancelPrefetch();
                 PublishState();
                 return;
@@ -916,6 +920,7 @@ public sealed class MusicService : IMusicService
         finally
         {
             _gate.Release();
+            DrainNotifications();
         }
     }
 
@@ -982,6 +987,7 @@ public sealed class MusicService : IMusicService
             finally
             {
                 _gate.Release();
+                DrainNotifications();
             }
         }
         catch (OperationCanceledException)
@@ -1007,7 +1013,15 @@ public sealed class MusicService : IMusicService
     {
         var view = await GetViewAsync(bvid, cancellationToken).ConfigureAwait(false);
         var candidates = await GetPlayUrlAsync(bvid, view.Cid, cancellationToken).ConfigureAwait(false);
-        return BuildStreamInfo(bvid, view, candidates);
+        var info = BuildStreamInfo(bvid, view, candidates);
+        _logger.LogDebug(
+            "解析 {Bvid} 完成：音质 {Quality}，带宽 {Bandwidth}，MIME {MimeType}，主机 {Host}",
+            info.Track.Bvid,
+            info.Quality,
+            info.Bandwidth,
+            info.MimeType,
+            info.Url.Host);
+        return info;
     }
 
     private async Task<ViewInfo> GetViewAsync(string bvid, CancellationToken cancellationToken)
@@ -1221,8 +1235,10 @@ public sealed class MusicService : IMusicService
         {
             value = "https:" + value;
         }
-        else if (value.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+        else if (value.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                 && (!Uri.TryCreate(value, UriKind.Absolute, out var plain) || !plain.IsLoopback))
         {
+            // 回环地址保留 http，供本地探针与真实 BASS 回归测试使用。
             value = "https://" + value[7..];
         }
 
@@ -1268,14 +1284,33 @@ public sealed class MusicService : IMusicService
     private void ThrowIfDisposed()
         => ObjectDisposedException.ThrowIf(_disposed, this);
 
-    private sealed class GateLease(SemaphoreSlim gate) : IDisposable
+    private sealed class GateLease : IDisposable
     {
-        private SemaphoreSlim? _gate = gate;
+        private readonly MusicService _owner;
+        private readonly SemaphoreSlim _gate;
+        private CancellationTokenSource? _linked;
+        private int _disposed;
+
+        public GateLease(MusicService owner, SemaphoreSlim gate, CancellationTokenSource linked)
+        {
+            _owner = owner;
+            _gate = gate;
+            _linked = linked;
+        }
+
+        public CancellationToken Token => _linked?.Token ?? CancellationToken.None;
 
         public void Dispose()
         {
-            var gate = Interlocked.Exchange(ref _gate, null);
-            gate?.Release();
+            if (Interlocked.Exchange(ref _disposed, 1) == 1)
+            {
+                return;
+            }
+
+            var cts = Interlocked.Exchange(ref _linked, null);
+            _gate.Release();
+            _owner.DrainNotifications();
+            cts?.Dispose();
         }
     }
 

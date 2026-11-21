@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 namespace BiliMusicDotNet.Services;
 
@@ -265,6 +267,19 @@ internal sealed class HttpFileSource : IDisposable
 
     private RangeResult FetchRange(long start, long end)
     {
+        try
+        {
+            return FetchRangeOnce(start, end);
+        }
+        catch (Exception ex) when (IsTransient(ex))
+        {
+            _lastError = ex;
+            return FetchRangeOnce(start, end);
+        }
+    }
+
+    private RangeResult FetchRangeOnce(long start, long end)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Get, _url);
         request.Headers.Range = new RangeHeaderValue(start, end);
         AddHeaders(request);
@@ -293,6 +308,9 @@ internal sealed class HttpFileSource : IDisposable
 
         throw new HttpRequestException($"音频请求失败：HTTP {(int)response.StatusCode}。");
     }
+
+    private static bool IsTransient(Exception exception)
+        => exception is HttpRequestException or IOException or TaskCanceledException;
 
     private static void AddHeaders(HttpRequestMessage request)
     {

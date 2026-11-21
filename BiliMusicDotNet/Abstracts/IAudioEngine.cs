@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using BiliMusicDotNet.Models.Music;
 
 namespace BiliMusicDotNet.Abstracts;
@@ -18,11 +19,8 @@ internal interface IAudioEngine : IDisposable
     /// <summary>播放状态。</summary>
     MusicPlaybackState State { get; }
 
-    /// <summary>当前播放位置（已加上建流时的基准位置）。</summary>
+    /// <summary>当前播放位置。</summary>
     TimeSpan Position { get; }
-
-    /// <summary>当前在音频文件中的绝对字节位置。</summary>
-    long PositionBytes { get; }
 
     /// <summary>当前流总时长；未知时为零。</summary>
     TimeSpan Duration { get; }
@@ -33,17 +31,16 @@ internal interface IAudioEngine : IDisposable
     /// <summary>初始化音频设备；可重复调用。</summary>
     void Initialize();
 
-    /// <summary>用 URL 创建并载入新流；成功后才释放旧流。</summary>
-    long Load(string url, long offsetBytes = 0, TimeSpan basePosition = default);
+    /// <summary>按顺序尝试地址建流；全部失败时抛出 <c>MusicPlaybackException</c>，成功后才释放旧流。</summary>
+    /// <param name="sources">主地址与备用地址，按尝试顺序排列。</param>
+    /// <returns>新流的代次。</returns>
+    long Load(IReadOnlyList<Uri> sources);
 
     /// <summary>开始或继续播放。</summary>
     void Play(bool restart = false);
 
     /// <summary>暂停。</summary>
     void Pause();
-
-    /// <summary>停止；保留当前流。</summary>
-    void Stop();
 
     /// <summary>停止并释放当前流。</summary>
     void Unload();

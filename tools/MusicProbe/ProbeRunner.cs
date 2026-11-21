@@ -43,7 +43,7 @@ internal static class ProbeRunner
             }
             else
             {
-                var infrastructure = await RunRealAsync(options, report, ct);
+                var infrastructure = await RunRealAsync(options, report, timeout, outerCancellation, ct);
                 if (infrastructure != 0)
                 {
                     return infrastructure;
@@ -56,7 +56,7 @@ internal static class ProbeRunner
             Console.WriteLine(outerCancellation.IsCancellationRequested
                 ? "   已中止：收到 Ctrl+C。"
                 : $"   已超时：超过 {options.Timeout.TotalSeconds:0} 秒。");
-            return 2;
+            return ProbeExitCodes.Infrastructure;
         }
         catch (Exception ex)
         {
@@ -67,7 +67,7 @@ internal static class ProbeRunner
                 Console.WriteLine(ex);
             }
 
-            return 2;
+            return ProbeExitCodes.Infrastructure;
         }
 
         return report.PrintSummary();
@@ -76,20 +76,31 @@ internal static class ProbeRunner
     private static async Task<int> RunRealAsync(
         ProbeOptions options,
         ProbeReport report,
+        CancellationTokenSource timeout,
+        CancellationToken outerCancellation,
         CancellationToken ct)
     {
         if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "bass.dll")))
         {
             Console.WriteLine("缺少 bass.dll。先执行：pwsh -File tools/fetch-bass.ps1");
-            return 2;
+            return ProbeExitCodes.Infrastructure;
         }
+
+        Console.WriteLine("[0/6] 真实 BASS 短曲自然结束（无声音设备）");
+        if (!await NaturalEndProbe.RunAsync(ct))
+        {
+            report.Check(false, "短曲播完触发结束回调");
+            return report.PrintSummary();
+        }
+
+        report.Check(true, "短曲播完触发结束回调");
 
         ILogger<MusicService> logger = options.Verbose
             ? new ConsoleLogger<MusicService>()
             : NullLogger<MusicService>.Instance;
-        var engine = new BassAudioEngine(FormatBassProxy(options.Proxy), logger);
+        var engine = new BassAudioEngine(ProbeHttp.FormatBassProxy(options.Proxy), logger);
         using var service = new MusicService(
-            CreateHandler(options.Proxy),
+            ProbeHttp.CreateHandler(options.Proxy),
             engine,
             new FakeCredentialStore(),
             logger,
@@ -115,7 +126,7 @@ internal static class ProbeRunner
         {
             Console.WriteLine($"   加载失败：{lastFailure?.Message ?? "未知原因"}");
             Console.WriteLine("   排查：确认能访问 api.bilibili.com 与音频 CDN；--verbose 查看日志；--proxy 指定代理。");
-            return 2;
+            return ProbeExitCodes.Infrastructure;
         }
 
         report.Check(service.State == MusicPlaybackState.Playing, "状态进入 Playing");
@@ -210,13 +221,32 @@ internal static class ProbeRunner
 
         if (options.WaitEnd)
         {
-            Console.WriteLine("   等待当前曲目自然播完…");
+            var budget = ProbeBudget.ResolveWaitEndBudget(service.Duration, options.Timeout);
+            Console.WriteLine(
+                $"   等待当前曲目自然播完（预算 {budget.TotalSeconds:0} 秒，" +
+                $"曲目 {service.Duration.TotalSeconds:0} 秒）…");
+            timeout.CancelAfter(budget);
             var before = service.Current?.Bvid;
-            var switched = await WaitUntilAsync(
-                () => service.Current?.Bvid != before || service.State == MusicPlaybackState.Stopped,
-                options.Timeout,
-                ct);
+            bool switched;
+            try
+            {
+                switched = await WaitUntilAsync(
+                    () => service.Current?.Bvid != before || service.State == MusicPlaybackState.Stopped,
+                    budget,
+                    ct);
+            }
+            catch (OperationCanceledException) when (!outerCancellation.IsCancellationRequested)
+            {
+                Console.WriteLine("   等待自然播完超时。");
+                report.Check(false, "自然播完后切歌或停止");
+                return report.PrintSummary();
+            }
+
             report.Check(switched, "自然播完后切歌或停止");
+            if (!switched)
+            {
+                return report.PrintSummary();
+            }
         }
 
         await service.ReplacePlaylistAsync([], ct);
@@ -320,36 +350,6 @@ internal static class ProbeRunner
         report.Check(!failed, "全程没有用户可见的播放失败");
     }
 
-    private static HttpClientHandler CreateHandler(Uri? proxy)
-    {
-        var handler = new HttpClientHandler
-        {
-            UseCookies = false,
-            AutomaticDecompression = DecompressionMethods.GZip
-                | DecompressionMethods.Deflate
-                | DecompressionMethods.Brotli,
-        };
-
-        if (proxy is not null)
-        {
-            handler.Proxy = new WebProxy(proxy);
-            handler.UseProxy = true;
-        }
-
-        return handler;
-    }
-
-    private static string? FormatBassProxy(Uri? proxy)
-    {
-        if (proxy is null)
-        {
-            return null;
-        }
-
-        var userInfo = string.IsNullOrEmpty(proxy.UserInfo) ? string.Empty : proxy.UserInfo + "@";
-        return userInfo + proxy.Host + ":" + proxy.Port;
-    }
-
     private static async Task<bool> WaitUntilAsync(
         Func<bool> condition,
         TimeSpan timeout,
@@ -400,7 +400,7 @@ internal sealed class ProbeReport
             Console.WriteLine($"   FAIL  {description}");
         }
 
-        return passed == _checks.Count ? 0 : 1;
+        return ProbeExitCodes.FromChecks(passed, _checks.Count);
     }
 }
 

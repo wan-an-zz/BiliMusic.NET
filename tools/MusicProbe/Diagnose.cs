@@ -7,13 +7,32 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace BiliMusicDotNet.Tools.MusicProbe;
 
 /// <summary>
-/// BASS 建流诊断：用 FileProcedures 分别尝试 NoBuffer 与 Buffer，确认 m4s 分片可解析。
+/// BASS 建流诊断：用 FileProcedures 分别尝试 NoBuffer 与 Buffer，并验证短曲自然结束。
 /// </summary>
 internal static class Diagnose
 {
+    /// <summary>执行诊断并返回退出码。</summary>
+    /// <param name="options">命令行选项。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>0 全部通过，1 有断言失败，2 基础设施失败。</returns>
     public static async Task<int> RunAsync(ProbeOptions options, CancellationToken ct)
     {
         Console.WriteLine("== BASS FileProcedures 建流诊断 ==");
+        var passed = 0;
+        var failed = 0;
+
+        Console.WriteLine("   真实 BASS 短曲自然结束（无声音设备）");
+        if (await NaturalEndProbe.RunAsync(ct))
+        {
+            passed++;
+            Console.WriteLine("   PASS  短曲播完触发结束回调");
+        }
+        else
+        {
+            failed++;
+            Console.WriteLine("   FAIL  短曲播完未触发结束回调");
+        }
+
         string url;
         if (options.Url is not null)
         {
@@ -22,9 +41,8 @@ internal static class Diagnose
         }
         else
         {
-            var handler = new HttpClientHandler();
             using var service = new MusicService(
-                handler,
+                ProbeHttp.CreateHandler(options.Proxy),
                 new FakeAudioEngine(),
                 new FakeCredentialStore(),
                 NullLogger<MusicService>.Instance,
@@ -36,37 +54,44 @@ internal static class Diagnose
             Console.WriteLine($"地址：{url[..Math.Min(120, url.Length)]}…（{url.Length} 字符）");
         }
 
-        if (!Bass.Init())
+        if (!Bass.Init(Bass.NoSoundDevice))
         {
             Console.WriteLine($"BASS 初始化失败：{Bass.LastError}");
-            return 2;
+            return ProbeExitCodes.Infrastructure;
         }
 
-        Bass.NetPreBuffer = 5;
-        using var http = new HttpClient(new HttpClientHandler
-        {
-            UseCookies = false,
-            AutomaticDecompression = System.Net.DecompressionMethods.None,
-        })
+        using var http = new HttpClient(ProbeHttp.CreateHandler(options.Proxy))
         {
             Timeout = TimeSpan.FromSeconds(30),
         };
 
         try
         {
-            TrySource("NoBuffer + Default", url, http, StreamSystem.NoBuffer, BassFlags.Default);
-            TrySource("NoBuffer + Prescan", url, http, StreamSystem.NoBuffer, BassFlags.Prescan);
-            TrySource("Buffer + Default", url, http, StreamSystem.Buffer, BassFlags.Default);
+            Count(TrySource("NoBuffer + Default", url, http, StreamSystem.NoBuffer, BassFlags.Default));
+            Count(TrySource("NoBuffer + Prescan", url, http, StreamSystem.NoBuffer, BassFlags.Prescan));
+            Count(TrySource("Buffer + Default", url, http, StreamSystem.Buffer, BassFlags.Default));
         }
         finally
         {
             Bass.Free();
         }
 
-        return 0;
+        return ProbeExitCodes.FromChecks(passed, passed + failed);
+
+        void Count(bool ok)
+        {
+            if (ok)
+            {
+                passed++;
+            }
+            else
+            {
+                failed++;
+            }
+        }
     }
 
-    private static void TrySource(
+    private static bool TrySource(
         string name,
         string url,
         HttpClient http,
@@ -90,19 +115,24 @@ internal static class Diagnose
             {
                 Console.WriteLine($"   FAIL  {name,-22} {Bass.LastError}  长度={source.Length}  {source.LastError?.Message}");
                 source.Dispose();
-                return;
+                return false;
             }
 
             Bass.ChannelGetInfo(handle, out var channelInfo);
-            var length = Bass.ChannelGetLength(handle);
+            var bytes = Bass.ChannelGetLength(handle, PositionFlags.Bytes);
+            var length = bytes > 0
+                ? $"{bytes} bytes / {Bass.ChannelBytes2Seconds(handle, bytes):0.0}s"
+                : "时长未知（分片 MP4 需播放到结尾才能确定）";
             Console.WriteLine(
-                $"   PASS  {name,-22} {channelInfo.Frequency}Hz/{channelInfo.Channels}ch length={length} bytes");
+                $"   PASS  {name,-22} {channelInfo.Frequency}Hz/{channelInfo.Channels}ch {length}");
             Bass.StreamFree(handle);
+            return true;
         }
         catch (Exception ex)
         {
             source.Dispose();
             Console.WriteLine($"   FAIL  {name,-22} {ex.GetType().Name}: {ex.Message}");
+            return false;
         }
     }
 }

@@ -9,6 +9,8 @@
         <RootNamespace>BiliMusicDotNet.Tools.MusicProbe</RootNamespace>
         <IsPackable>false</IsPackable>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <!-- 受限环境没有 nuget.org 访问；关闭审计告警避免 NU1900 阻断 dotnet run。 -->
+        <NuGetAudit>false</NuGetAudit>
     </PropertyGroup>
 
     <ItemGroup>
@@ -34,6 +36,8 @@
         <Compile Include="..\..\BiliMusicDotNet.Tests\Support\FakeBiliHandler.cs" Link="Linked\FakeBiliHandler.cs"/>
         <Compile Include="..\..\BiliMusicDotNet.Tests\Support\FakeCredentialStore.cs" Link="Linked\FakeCredentialStore.cs"/>
         <Compile Include="..\..\BiliMusicDotNet.Tests\Support\MusicResponses.cs" Link="Linked\MusicResponses.cs"/>
+        <Compile Include="..\..\BiliMusicDotNet.Tests\Support\LocalAudioServer.cs" Link="Linked\LocalAudioServer.cs"/>
+        <Compile Include="..\..\BiliMusicDotNet.Tests\Support\ShortAudio.cs" Link="Linked\ShortAudio.cs"/>
     </ItemGroup>
 
     <ItemGroup>

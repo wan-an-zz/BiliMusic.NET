@@ -22,7 +22,7 @@ internal static class Program
             Console.Error.WriteLine($"参数错误：{error}");
             Console.Error.WriteLine();
             PrintUsage();
-            return 64;
+            return ProbeExitCodes.Usage;
         }
 
         using var cancellation = new CancellationTokenSource();
@@ -179,21 +179,23 @@ internal static class Program
 
             选项：
               --offline          只跑离线自检：用假 HTTP 与假引擎验证编排
-              --diagnose         只诊断 FileProcedures 建流：NoBuffer 与 Buffer 对照
+              --diagnose         诊断建流（NoBuffer/Buffer）并默认执行短曲自然结束断言
               --bv <BV>          指定曲目，可重复；默认 BV1aJaz6yEgq、BV1cupJ6EEff
               --url <地址>       诊断模式直接使用该地址，跳过 B 站解析
               --seconds <秒>     每步观察播放进度的时长，默认 6
-              --timeout <秒>     整个流程的超时，默认 120
-              --proxy <地址>     显式代理，例如 http://127.0.0.1:7897
-              --wait-end         等待当前曲目自然播完以验证自动切歌（可能耗时数分钟）
+              --timeout <秒>     非等待流程的总超时，默认 120
+              --proxy <地址>     显式代理，同时用于 API、音频下载与 BASS
+              --wait-end         等待自然播完；预算自动取 max(--timeout, 时长+15 秒)
               --verbose          额外打印服务内部日志
               -h, --help         显示本帮助
 
             退出码：
               0  全部断言通过
-              1  有断言失败
+              1  有断言失败（含 --diagnose 任一 FAIL、等待结束超时）
               2  基础设施失败（原生库/网络/声卡/取消）
               64 参数用法错误
+
+            提示：--diagnose 使用无声音设备，不要求声卡；Windows 解码 AAC 不需要 bass_aac.dll。
 
             首次真机运行前先执行：
               pwsh -File tools/fetch-bass.ps1

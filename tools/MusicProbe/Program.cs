@@ -179,7 +179,7 @@ internal static class Program
 
             选项：
               --offline          只跑离线自检：用假 HTTP 与假引擎验证编排
-              --diagnose         只诊断 BASS 建流：尝试不同请求头与缓冲组合
+              --diagnose         只诊断 FileProcedures 建流：NoBuffer 与 Buffer 对照
               --bv <BV>          指定曲目，可重复；默认 BV1aJaz6yEgq、BV1cupJ6EEff
               --url <地址>       诊断模式直接使用该地址，跳过 B 站解析
               --seconds <秒>     每步观察播放进度的时长，默认 6

@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace BiliMusicDotNet.Tools.MusicProbe;
 
 /// <summary>
-/// 真机播放验证：真实 B 站地址 + BASS 网络流，逐步断言播放、暂停、切歌、替换与删除。
+/// 真机播放验证：真实 B 站地址 + BASS FileProcedures，逐步断言播放、暂停、切歌、替换与删除。
 /// </summary>
 internal static class ProbeRunner
 {

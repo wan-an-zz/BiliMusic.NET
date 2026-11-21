@@ -29,6 +29,7 @@
         <Compile Include="..\..\BiliMusicDotNet\Models\Exceptions\*.cs" Link="Linked\Models\Exceptions\%(Filename)%(Extension)"/>
         <Compile Include="..\..\BiliMusicDotNet\Services\MusicService.cs" Link="Linked\MusicService.cs"/>
         <Compile Include="..\..\BiliMusicDotNet\Services\BassAudioEngine.cs" Link="Linked\BassAudioEngine.cs"/>
+        <Compile Include="..\..\BiliMusicDotNet\Services\HttpFileSource.cs" Link="Linked\HttpFileSource.cs"/>
         <Compile Include="..\..\BiliMusicDotNet.Tests\Support\FakeAudioEngine.cs" Link="Linked\FakeAudioEngine.cs"/>
         <Compile Include="..\..\BiliMusicDotNet.Tests\Support\FakeBiliHandler.cs" Link="Linked\FakeBiliHandler.cs"/>
         <Compile Include="..\..\BiliMusicDotNet.Tests\Support\FakeCredentialStore.cs" Link="Linked\FakeCredentialStore.cs"/>

@@ -26,6 +26,7 @@
 | `BiliMusicDotNet/Models/Exceptions/MusicPlaybackException.cs` | BASS 失败异常（internal） |
 | `BiliMusicDotNet/Services/MusicService.cs` | 播放列表、解析、预取、自动切歌 |
 | `BiliMusicDotNet/Services/BassAudioEngine.cs` | BASS 建流、播放控制、结束同步 |
+| `BiliMusicDotNet/Services/HttpFileSource.cs` | FileProcedures 的 HTTP Range 数据源与块缓存 |
 | `BiliMusicDotNet/DependencyInjection/ServiceCollectionExtensions.cs` | `IMusicService` 单例注册 |
 | `tools/MusicProbe/` | 真机/离线验证探针 |
 | `tools/fetch-bass.ps1` | 原生库下载与部署 |
@@ -90,8 +91,8 @@ public interface IMusicService : IDisposable
 
 1. `GET https://api.bilibili.com/x/web-interface/view?bvid={bvid}`
    - 读取 `data.cid`、`title`、`owner.name`、`duration`。
-2. `GET https://api.bilibili.com/x/player/playurl?bvid={bvid}&cid={cid}&qn=80&fnver=0&fnval=1&fourk=1`
-   - 读取 `data.durl[0].url`、`backup_url`、`quality`、`format`。
+2. `GET https://api.bilibili.com/x/player/playurl?bvid={bvid}&cid={cid}&qn=0&fnver=0&fnval=16&fourk=1`
+   - 读取 `data.dash.audio`，按 `bandwidth` 取最高档，同时保留 `baseUrl` 与 `backupUrl`。
 
 请求头：
 
@@ -100,21 +101,20 @@ public interface IMusicService : IDisposable
 - 现代桌面浏览器 UA。
 - `Cookie`：仅当 `ICredentialService.Current` 非空且请求发往 `api.bilibili.com` 时附加；BASS 的音频请求不带 Cookie。
 
-### 5.2 为什么用 durl 而不是 DASH
+### 5.2 为什么用 FileProcedures 而不是 URL 流
 
-`dash.audio` 返回的是分片 `m4s`（fragmented MP4）。实测 BASS 的 `BASS_StreamCreateURL`：
+`dash.audio` 返回的是分片 `m4s`（fragmented MP4）。实测 BASS 的 `BASS_StreamCreateURL` 对这类直链返回 `FileFormat`，
+即使附加 Referer/UA 或使用 `StreamDownloadBlocks` 也一样；同一文件下载到本地后 `BASS_StreamCreateFile` 能正常播放。
 
-- 对 DASH `m4s` 直链，无论是否附加 Referer/UA、是否使用 `StreamDownloadBlocks`，都返回 `FileFormat`；
-- 同一份文件下载到本地后用 `BASS_StreamCreateFile` 可以正常播放（48 kHz / 双声道）；
-- 换成 `durl` 的顺序 MP4 后，URL 流可以直接播放。
+改用 `Bass.CreateStream(StreamSystem.NoBuffer, ..., FileProcedures)` 后，BASS 会调用 `Seek` 解析 MP4 索引，
+实测可以直接播放 DASH `m4s`（48 kHz / 双声道）。`StreamSystem.Buffer` 不会调用 `Seek`，因此不适用。
 
-因此播放路径选择 `fnval=1` 的 `durl` MP4，并请求 `qn=80`。匿名状态下 B 站会降级到 720P，
-其音轨约 212 kbps，接近 DASH 30280 档；代价是下载流里同时包含视频轨，流量高于纯音频。
+`HttpFileSource` 用 HTTP Range 请求实现这四个回调：512 KB 块、12 MB 内存缓存，并支持随机定位。
 
 ### 5.3 地址规整与缓存
 
 - `//` 开头补 `https:`；`http://` 升级为 `https://`。
-- 主地址与 `backup_url` 去重后保存，主地址无效时依次回退。
+- 主地址与 `backupUrl` 去重后保存，主地址无效时依次回退。
 - 播放地址缓存默认 5 分钟；并发请求同一 BV 复用同一个 in-flight 任务。
 - 缓存过期或失败后重新请求；风控/业务码错误不自动重试。
 - 日志只记录 bvid、音质、主机名，不输出完整带签名的 URL。
@@ -156,21 +156,26 @@ BASS 播放到流末尾
 - 存在下一首：走与手动 `PlayNext` 相同的 `SelectCore + ResumeCore` 路径。
 - 已是尾曲：状态设为 `Stopped`，不循环、不删除、不回头。
 - 下一首加载失败：触发 `PlaybackFailed`，停在 `Stopped` 或 `Failed`，不自动重试。
-- 分块流长时间暂停可能被 CDN 断开并触发 `End`；此时状态是 `Paused`，守卫会忽略。
+- 暂停期间数据源不再发起请求，不会因为连接保活超时而触发 `End`；守卫仍会忽略非 `Playing` 状态的事件。
 - `ReplacePlaylistAsync` 会先 `Unload` 并使代次自增，旧流的结束事件随后到达也会被忽略。
 
-## 8. BASS 网络流
+## 8. BASS 文件回调
 
-- `Bass.Init()` 在首次建流时执行；构造函数只创建引擎对象，不初始化声卡。
-- 网络参数：`NetTimeOut=8000`、`NetReadTimeOut=15000`、`NetPreBuffer=20`（百分比）。
-- 请求串：`URL + CRLF + Referer 头 + CRLF + User-Agent 头 + CRLF`，不使用 Cookie。
-- 建流：`Bass.CreateStream(request, offset, BassFlags.StreamDownloadBlocks, null)`。
-- 新流创建成功后才释放旧流；创建失败保留旧曲目与旧状态。
+- `Bass.Init()` 在首次建流时执行；构造函数只创建引擎对象与音频 HTTP 客户端，不初始化声卡。
+- `HttpFileSource` 先用 HEAD 获取长度；HEAD 不可用时请求 `Range: bytes=0-0`，从 `Content-Range` 取总长度。
+- 四个 FileProcedures 回调：
+  - `Length` 返回总字节数；
+  - `Read` 按当前位置从块缓存或 HTTP Range 取数据；
+  - `Seek` 改绝对偏移，BASS 解析 m4s 索引依赖它；
+  - `Close` 释放 `HttpFileSource`。
+- 建流：`Bass.CreateStream(StreamSystem.NoBuffer, BassFlags.Default, procedures)`。
+- 建流失败时 BASS 不会调用 `Close`，引擎手动释放 source；成功后才释放旧流。
 - 结束同步：`Bass.ChannelSetSync(handle, SyncFlags.End, 0, callback)`，回调只做代次校验并抛事件。
 - `Unload` 释放流并使代次自增；`ReplacePlaylist` 与 `Dispose` 使用。
 - 暂停会保存 `Position` 与 `PositionBytes`；恢复时：
   - 流仍可播放：直接 `Play(false)`；
-  - 流已结束：用保存的字节偏移重建；偏移重建失败则从头播放并记警告。
+  - 流已结束：文件回调模式拒绝从中间偏移重建，服务捕获后从头加载当前曲目。
+- 块缓存上限 12 MB；服务器忽略 Range 返回 200 时，整文件缓存作为回退。
 
 ## 9. 预取
 
@@ -189,7 +194,7 @@ BASS 播放到流末尾
 
 ## 11. 测试
 
-共 232 条测试，其中音乐服务新增 74 条；权威入口：
+共 237 条测试，其中音乐服务新增 79 条；权威入口：
 
 ~~~powershell
 dotnet run --project ./BiliMusicDotNet.Tests/BiliMusicDotNet.Tests.csproj -p:UsedAvaloniaProducts=""
@@ -197,19 +202,20 @@ dotnet run --project ./BiliMusicDotNet.Tests/BiliMusicDotNet.Tests.csproj -p:Use
 
 | 测试文件 | 覆盖 |
 | --- | --- |
-| `MusicUrlTests.cs` | 请求头/Cookie、durl 分片、协议相对地址、业务码/脏响应、缓存/并发/取消、BASS 请求串 |
+| `MusicUrlTests.cs` | 请求头/Cookie、DASH 音质选择、协议相对地址、业务码/脏响应、缓存/并发/取消 |
+| `MusicFileSourceTests.cs` | 文件回调源：HEAD 长度、Range 分块、Seek、EOF、HEAD 失败回退、200 整文件回退 |
 | `MusicPlaylistTests.cs` | 首尾插入、重复 BV 移动、自动播放边界、当前曲目保护、元数据回填 |
 | `MusicReplacePlaylistTests.cs` | 整表替换、停流、去重、空表、迟到结束事件、失败保留新表、预取重置 |
 | `MusicPlaybackTests.cs` | 暂停继续、上下首、Select、任意曲目播放、三种插入播放位置、失败回滚、Dispose |
 | `MusicPlaylistPlayTests.cs` | 下一首先切后移、非下一首先移后播、当前曲不重启、失败不移动 |
 | `MusicAutoAdvanceTests.cs` | 代次/状态守卫、尾曲停止、失败出口、事件路径、连续迟到事件 |
-| `MusicPauseResumeTests.cs` | 正常恢复不重建、断流按偏移重建、偏移失败从头播放、暂停不切歌 |
+| `MusicPauseResumeTests.cs` | 正常恢复不重建、流结束后从头重建、偏移失败回退、暂停不切歌 |
 | `MusicPrefetchTests.cs` | 只解析不建流、删除后重算、元数据回填、失败不触发事件、复用缓存 |
 
 测试替身：
 
 - `Support/FakeAudioEngine.cs`：记录 URL/偏移，可模拟建流失败与播完事件。
-- `Support/MusicResponses.cs`：view 与 durl 的固定响应。
+- `Support/MusicResponses.cs`：view 与 DASH audio 的固定响应。
 - `Support/MusicTestKit.cs`：构造服务、轮询等待、按 BV 统计请求。
 
 ## 12. 提交映射
@@ -220,9 +226,13 @@ dotnet run --project ./BiliMusicDotNet.Tests/BiliMusicDotNet.Tests.csproj -p:Use
 | `feat(music): 新增音乐服务接口与模型` | `IMusicService`、模型、事件参数、内部异常与引擎接口 |
 | `feat(music): 实现音乐播放服务与 BASS 引擎` | `MusicService`、`BassAudioEngine`、DI、`InternalsVisibleTo` |
 | `build(music): 新增 BASS 原生库获取与部署` | `fetch-bass.ps1`、平台 csproj、`.gitignore` |
-| `test(music): 新增音乐服务测试` | 8 个测试文件与 Support 替身 |
+| `test(music): 新增音乐服务测试` | 9 个测试文件与 Support 替身 |
 | `test(music): 新增音乐播放探针` | `tools/MusicProbe`、README、解决方案项 |
 | `docs(music): 新增音乐服务文档` | 本文与测试 README 更新 |
+| `feat(music): 改用文件回调读取 DASH 音频` | `HttpFileSource`、`BassAudioEngine`、DASH 解析恢复 |
+| `test(music): 覆盖文件回调数据源` | `MusicFileSourceTests`、`MusicUrlTests`、测试替身 |
+| `test(music): 探针适配文件回调` | 诊断模式、探针源码链接与说明 |
+| `docs(music): 更新文件回调说明` | 本文、测试 README、探针 README |
 
 ## 13. 最小使用示例
 
@@ -265,9 +275,10 @@ pwsh -File tools/fetch-bass.ps1 -Force   # 强制重新下载
 ## 15. 已知限制
 
 - 多 P 稿件使用 view 返回的顶层 cid（默认分 P），暂不支持选择分 P。
-- `durl` 对超长视频可能返回多个分片；当前只播放第一个分片，歌曲类稿件通常只有一个。
-- `durl` 是视频+音频的复用 MP4，流量高于纯音频 DASH。
-- `StreamDownloadBlocks` 下长时间暂停可能被 CDN 断开；恢复会尝试按字节偏移重建，失败则从头播放。
+- `HttpFileSource` 依赖服务器支持 `Range`；不支持时退回整文件缓存，内存占用等于文件大小。
+- 块缓存上限 12 MB；顺序播放通常只占少量块，随机定位会按 LRU 淘汰。
+- 文件回调使用 `StreamSystem.NoBuffer`，读取在 BASS 解码线程上同步执行；网络过慢会导致播放停顿。
+- 文件回调模式不支持从中间字节偏移恢复；流仍存活时暂停/继续正常，流已结束时从头重播当前曲目。
 - 不实现 seek、循环、音量、倍速、随机播放。
 - 没有内嵌 BASS_AAC 等解码插件；AAC/MP4 依赖系统解码器（Windows Media Foundation / Android 5+）。
 - 播放地址缓存 5 分钟，过期后重新请求；B 站签名地址不可长期保存。

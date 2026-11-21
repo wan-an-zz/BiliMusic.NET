@@ -62,14 +62,16 @@ dotnet run --project tools/MusicProbe -- --diagnose
 
 离线自检额外覆盖自然播完自动切歌、预取、删除保护与空表替换，共 25 项断言。
 
-## 为什么要用 durl
+## 为什么用 FileProcedures
 
-`playurl` 的 DASH 音频是分片 `m4s`。实测 BASS 的 `BASS_StreamCreateURL` 对这类 URL 一律返回 `FileFormat`，
-同一文件下载到本地却能用 `BASS_StreamCreateFile` 播放；换成 `fnval=1` 的 `durl` 顺序 MP4 后 URL 流正常。
-因此服务请求 `qn=80&fnval=1`，匿名状态下会降级到 720P，音轨约 212 kbps。
+`playurl` 的 DASH 音频是分片 `m4s`。实测 BASS 的 `BASS_StreamCreateURL` 对这类 URL 一律返回 `FileFormat`；
+改用 `Bass.CreateStream(StreamSystem.NoBuffer, ..., FileProcedures)` 后可以正常解析，因为 BASS 会调用 `Seek`。
 
-`--diagnose` 会把同样地址分别按不同请求头与 `Default/StreamDownloadBlocks/Prescan/RestrictDownloadRate`
-组合建流，并下载到本地用文件流对照，便于以后 BASS 版本变化时复现结论。
+服务用 `HttpFileSource` 把 HTTP Range 请求包装成可定位文件：512 KB 一块、12 MB 缓存、支持 HEAD 长度探测。
+`StreamSystem.Buffer` 不调用 `Seek`，对 m4s 会失败，因此生产路径固定用 `NoBuffer`。
+
+`--diagnose` 会对同一地址分别尝试 `NoBuffer + Default`、`NoBuffer + Prescan` 与 `Buffer + Default`，
+预期前两项 PASS、第三项 FAIL，便于以后 BASS 版本或接口变化时复现结论。
 
 ## 原生库
 

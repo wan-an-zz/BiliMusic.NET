@@ -9,4 +9,5 @@ internal sealed record MusicStreamInfo(
     Uri Url,
     IReadOnlyList<Uri> BackupUrls,
     int Quality,
-    string? Format);
+    long Bandwidth,
+    string? MimeType);

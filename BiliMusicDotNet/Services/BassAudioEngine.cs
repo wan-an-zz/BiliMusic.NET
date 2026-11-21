@@ -1,4 +1,6 @@
 using System;
+using System.Net;
+using System.Net.Http;
 using BiliMusicDotNet.Abstracts;
 using BiliMusicDotNet.Models.Exceptions;
 using BiliMusicDotNet.Models.Music;
@@ -8,7 +10,7 @@ using Microsoft.Extensions.Logging;
 namespace BiliMusicDotNet.Services;
 
 /// <summary>
-/// 基于 BASS 的输出实现：<c>BASS_StreamCreateURL</c> 直接播放网络流，配合分块缓冲降低内存占用。
+/// 基于 BASS 的输出实现：通过 FileProcedures 按 Range 拉取音频，交给 BASS 解码。
 /// </summary>
 internal sealed class BassAudioEngine : IAudioEngine
 {
@@ -20,7 +22,7 @@ internal sealed class BassAudioEngine : IAudioEngine
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
         "Chrome/131.0.0.0 Safari/537.36";
 
-    private readonly string? _proxy;
+    private readonly HttpClient _audioHttp;
     private readonly ILogger? _logger;
 
     private int _handle;
@@ -35,11 +37,11 @@ internal sealed class BassAudioEngine : IAudioEngine
     private SyncProcedure? _endCallback;
 
     /// <summary>创建引擎。</summary>
-    /// <param name="proxy">可选的 BASS 代理地址；为空时使用系统默认。</param>
+    /// <param name="proxy">可选的 HTTP 代理地址；为空时使用系统默认。</param>
     /// <param name="logger">可选日志器，用于记录同步器注册失败这类非致命问题。</param>
     public BassAudioEngine(string? proxy = null, ILogger? logger = null)
     {
-        _proxy = proxy;
+        _audioHttp = CreateAudioHttpClient(proxy);
         _logger = logger;
     }
 
@@ -151,15 +153,6 @@ internal sealed class BassAudioEngine : IAudioEngine
                 $"BASS 初始化失败（{Bass.LastError}）。请确认原生库已随程序部署，且系统存在可用的音频输出设备。");
         }
 
-        Bass.NetTimeOut = 8000;
-        Bass.NetReadTimeOut = 15000;
-        // NetPreBuffer 是百分比：预缓冲约占 5 秒下载缓冲的 20%，兼顾首播速度与抗卡顿。
-        Bass.NetPreBuffer = 20;
-        if (!string.IsNullOrWhiteSpace(_proxy))
-        {
-            Bass.NetProxy = _proxy;
-        }
-
         _initialized = true;
     }
 
@@ -168,25 +161,57 @@ internal sealed class BassAudioEngine : IAudioEngine
     {
         ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(url);
+        if (offsetBytes > 0)
+        {
+            // 分片 m4s 没有可从中间解析的索引，恢复失败时由服务回退到从头播放。
+            throw new MusicPlaybackException("文件回调模式不支持从中间位置恢复。");
+        }
+
         Initialize();
 
-        var offset = offsetBytes switch
+        var source = new HttpFileSource(url, _audioHttp);
+        try
         {
-            <= 0 => 0,
-            > int.MaxValue => int.MaxValue,
-            _ => (int)offsetBytes,
+            source.EnsureLength();
+        }
+        catch (Exception ex)
+        {
+            source.Dispose();
+            throw new MusicPlaybackException("获取音频长度失败。", ex);
+        }
+
+        var procedures = new FileProcedures
+        {
+            Close = _ => source.Dispose(),
+            Length = _ => source.Length,
+            Read = (buffer, length, _) => source.Read(buffer, length),
+            Seek = (offset, _) => source.Seek(offset),
         };
 
-        var request = BuildUrlRequest(url);
-        var newHandle = Bass.CreateStream(request, offset, BassFlags.StreamDownloadBlocks, null);
+        int newHandle;
+        try
+        {
+            newHandle = Bass.CreateStream(StreamSystem.NoBuffer, BassFlags.Default, procedures);
+        }
+        catch
+        {
+            source.Dispose();
+            throw;
+        }
+
         if (newHandle == 0)
         {
-            throw new MusicPlaybackException($"创建音频流失败（{Bass.LastError}）。");
+            source.Dispose();
+            var detail = source.LastError?.Message;
+            throw new MusicPlaybackException(
+                detail is null
+                    ? $"创建音频流失败（{Bass.LastError}）。"
+                    : $"创建音频流失败（{Bass.LastError}）：{detail}");
         }
 
         var oldHandle = _handle;
         _handle = newHandle;
-        _baseOffsetBytes = offset;
+        _baseOffsetBytes = 0;
         _basePosition = basePosition;
         _hasEnded = false;
         _stopped = false;
@@ -302,20 +327,30 @@ internal sealed class BassAudioEngine : IAudioEngine
             Bass.Free();
             _initialized = false;
         }
+
+        _audioHttp.Dispose();
     }
 
-    /// <summary>按 BASS 约定把自定义 HTTP 头接在 URL 后面，每行以 CRLF 结尾。</summary>
-    /// <param name="url">音频地址。</param>
-    /// <param name="referer">Referer 头。</param>
-    /// <param name="userAgent">User-Agent 头。</param>
-    /// <returns>可直接传给 <c>BASS_StreamCreateURL</c> 的请求字符串。</returns>
-    internal static string BuildUrlRequest(
-        string url,
-        string referer = Referer,
-        string userAgent = UserAgent)
-        => url + "\r\n" +
-           "Referer: " + referer + "\r\n" +
-           "User-Agent: " + userAgent + "\r\n";
+    private static HttpClient CreateAudioHttpClient(string? proxy)
+    {
+        var handler = new HttpClientHandler
+        {
+            UseCookies = false,
+            AutomaticDecompression = DecompressionMethods.None,
+        };
+
+        if (!string.IsNullOrWhiteSpace(proxy))
+        {
+            var value = proxy.Contains("://", StringComparison.Ordinal) ? proxy : "http://" + proxy;
+            handler.Proxy = new WebProxy(value);
+            handler.UseProxy = true;
+        }
+
+        return new HttpClient(handler, disposeHandler: true)
+        {
+            Timeout = TimeSpan.FromSeconds(30),
+        };
+    }
 
     private void ThrowIfDisposed()
         => ObjectDisposedException.ThrowIf(_disposed, this);

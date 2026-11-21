@@ -1032,27 +1032,27 @@ public sealed class MusicService : IMusicService
             duration > 0 ? TimeSpan.FromSeconds(duration) : null);
     }
 
-    private async Task<ProgressivePlayUrl> GetPlayUrlAsync(
+    private async Task<List<AudioCandidate>> GetPlayUrlAsync(
         string bvid,
         long cid,
         CancellationToken cancellationToken)
     {
-        // BASS 的 URL 流无法解析 DASH 的分片 m4s，改用可顺序读取的 durl MP4；
-        // qn=80 在匿名状态下会降级到 720P，其音轨约 212 kbps。
         var query = string.Create(
             CultureInfo.InvariantCulture,
-            $"bvid={Uri.EscapeDataString(bvid)}&cid={cid}&qn=80&fnver=0&fnval=1&fourk=1");
+            $"bvid={Uri.EscapeDataString(bvid)}&cid={cid}&qn=0&fnver=0&fnval=16&fourk=1");
         var data = await SendApiAsync(PlayUrlPath, query, cancellationToken).ConfigureAwait(false);
 
-        if (!data.TryGetProperty("durl", out var durl)
-            || durl.ValueKind != JsonValueKind.Array
-            || durl.GetArrayLength() == 0)
+        if (!data.TryGetProperty("dash", out var dash)
+            || dash.ValueKind != JsonValueKind.Object
+            || !dash.TryGetProperty("audio", out var audio)
+            || audio.ValueKind != JsonValueKind.Array
+            || audio.GetArrayLength() == 0)
         {
             throw new BiliApiException(-1, "playurl 响应没有可用的音频流", PlayUrlPath);
         }
 
-        var segments = new List<ProgressiveSegment>();
-        foreach (var item in durl.EnumerateArray())
+        var candidates = new List<AudioCandidate>();
+        foreach (var item in audio.EnumerateArray())
         {
             if (item.ValueKind != JsonValueKind.Object)
             {
@@ -1060,8 +1060,8 @@ public sealed class MusicService : IMusicService
             }
 
             var backups = new List<string>();
-            if ((item.TryGetProperty("backup_url", out var backupElement)
-                 || item.TryGetProperty("backupUrl", out backupElement))
+            if ((item.TryGetProperty("backupUrl", out var backupElement)
+                 || item.TryGetProperty("backup_url", out backupElement))
                 && backupElement.ValueKind == JsonValueKind.Array)
             {
                 foreach (var backup in backupElement.EnumerateArray())
@@ -1073,25 +1073,22 @@ public sealed class MusicService : IMusicService
                 }
             }
 
-            var order = GetInt64(item, "order");
-            order = Math.Clamp(order, 0, int.MaxValue);
-            segments.Add(new ProgressiveSegment(
-                GetString(item, "url") ?? GetString(item, "base_url"),
+            var quality = GetInt64(item, "id");
+            quality = Math.Clamp(quality, 0, int.MaxValue);
+            candidates.Add(new AudioCandidate(
+                GetString(item, "baseUrl") ?? GetString(item, "base_url"),
                 backups,
-                (int)order));
+                GetInt64(item, "bandwidth"),
+                (int)quality,
+                GetString(item, "mimeType") ?? GetString(item, "mime_type")));
         }
 
-        if (segments.Count == 0)
+        if (candidates.Count == 0)
         {
             throw new BiliApiException(-1, "playurl 响应没有可用的音频流", PlayUrlPath);
         }
 
-        var quality = GetInt64(data, "quality");
-        quality = Math.Clamp(quality, 0, int.MaxValue);
-        return new ProgressivePlayUrl(
-            (int)quality,
-            GetString(data, "format"),
-            segments);
+        return candidates;
     }
 
     private async Task<JsonElement> SendApiAsync(
@@ -1161,14 +1158,15 @@ public sealed class MusicService : IMusicService
     private static MusicStreamInfo BuildStreamInfo(
         string bvid,
         ViewInfo view,
-        ProgressivePlayUrl playUrl)
+        List<AudioCandidate> candidates)
     {
-        var segment = playUrl.Segments
-            .OrderBy(item => item.Order)
-            .Select(item => (Segment: item, Urls: NormalizeUrls(item)))
-            .FirstOrDefault(item => item.Urls.Count > 0);
+        var best = candidates
+            .Select(candidate => (Candidate: candidate, Urls: NormalizeUrls(candidate)))
+            .Where(candidate => candidate.Urls.Count > 0)
+            .OrderByDescending(candidate => candidate.Candidate.Bandwidth)
+            .FirstOrDefault();
 
-        if (segment.Urls is null || segment.Urls.Count == 0)
+        if (best.Urls is null || best.Urls.Count == 0)
         {
             throw new BiliApiException(-1, "音频流地址全部无效", PlayUrlPath);
         }
@@ -1181,13 +1179,14 @@ public sealed class MusicService : IMusicService
 
         return new MusicStreamInfo(
             track,
-            segment.Urls[0],
-            segment.Urls.Skip(1).ToArray(),
-            playUrl.Quality,
-            NullIfWhiteSpace(playUrl.Format));
+            best.Urls[0],
+            best.Urls.Skip(1).ToArray(),
+            best.Candidate.Id,
+            best.Candidate.Bandwidth,
+            NullIfWhiteSpace(best.Candidate.MimeType));
     }
 
-    private static List<Uri> NormalizeUrls(ProgressiveSegment segment)
+    private static List<Uri> NormalizeUrls(AudioCandidate audio)
     {
         var result = new List<Uri>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -1201,8 +1200,8 @@ public sealed class MusicService : IMusicService
             }
         }
 
-        Add(segment.Url);
-        foreach (var backup in segment.BackupUrls)
+        Add(audio.BaseUrl);
+        foreach (var backup in audio.BackupUrls)
         {
             Add(backup);
         }
@@ -1284,13 +1283,10 @@ public sealed class MusicService : IMusicService
 
     private sealed record ViewInfo(long Cid, string? Title, string? Owner, TimeSpan? Duration);
 
-    private sealed record ProgressivePlayUrl(
-        int Quality,
-        string? Format,
-        List<ProgressiveSegment> Segments);
-
-    private sealed record ProgressiveSegment(
-        string? Url,
+    private sealed record AudioCandidate(
+        string? BaseUrl,
         List<string> BackupUrls,
-        int Order);
+        long Bandwidth,
+        int Id,
+        string? MimeType);
 }

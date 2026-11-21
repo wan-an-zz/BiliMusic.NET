@@ -22,7 +22,7 @@ public sealed class AvatarTests
             new Uri("https://i0.hdslb.com/bfs/face/demo.jpg"), TestContext.Current.CancellationToken);
 
         Assert.Equal(PngHeader, bytes);
-        Assert.Equal("https://www.bilibili.com/", handler.Requests[0].Referer);
+        Assert.Equal("https://www.bilibili.com/", handler.Requests.First().Referer);
     }
 
     [Fact]

@@ -39,6 +39,13 @@
         <ProjectReference Include="..\BiliMusicDotNet\BiliMusicDotNet.csproj" />
     </ItemGroup>
 
+    <!-- 真实 BASS 回归测试需要原生库；文件由 tools/fetch-bass.ps1 获取，缺失时测试明确 Skip。 -->
+    <ItemGroup Condition="Exists('..\tools\MusicProbe\native\win-x64\bass.dll')">
+        <None Include="..\tools\MusicProbe\native\win-x64\bass.dll"
+              Link="bass.dll"
+              CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
     <!--
       链接而不是引用桌面端项目：那边是带入口点的 WinExe 应用头，
       为测一个加密类把整个桌面端（Avalonia.Desktop / SukiUI / NLog）拖进来不划算。
@@ -47,5 +54,9 @@
     <ItemGroup>
         <Compile Include="..\BiliMusicDotNet.Desktop\Services\DpapiEncryptService.cs"
                  Link="Linked\DpapiEncryptService.cs" />
+        <Compile Include="..\tools\MusicProbe\ProbeBudget.cs"
+                 Link="Linked\ProbeBudget.cs" />
+        <Compile Include="..\tools\MusicProbe\ProbeExitCodes.cs"
+                 Link="Linked\ProbeExitCodes.cs" />
     </ItemGroup>
 </Project>

@@ -104,6 +104,7 @@ public sealed class MusicReplacePlaylistTests
         await MusicTestKit.WaitUntilAsync(
             () => MusicTestKit.RequestCountFor(host.Handler, MusicResponses.Bv4) >= 2,
             TimeSpan.FromSeconds(5));
+        Assert.True(MusicTestKit.RequestCountFor(host.Handler, MusicResponses.Bv4) >= 2);
     }
 
     [Fact]

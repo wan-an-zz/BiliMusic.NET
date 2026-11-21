@@ -100,16 +100,53 @@ public sealed class MusicPrefetchTests
     }
 
     [Fact]
-    public async Task 尾曲没有下一首_不发起预取()
+    public async Task 指定当前曲目_移动后重算预取()
     {
-        using var host = MusicTestKit.Create();
-        await host.Service.InsertMusicsAsync([MusicResponses.Bv1], cancellationToken: Ct);
+        using var host = MusicTestKit.Create(cacheTtl: TimeSpan.Zero);
+        await host.Service.InsertMusicsAsync(
+            [MusicResponses.Bv1, MusicResponses.Bv2, MusicResponses.Bv3],
+            cancellationToken: Ct);
+        await MusicTestKit.WaitUntilAsync(
+            () => MusicTestKit.RequestCountFor(host.Handler, MusicResponses.Bv2) >= 2,
+            TimeSpan.FromSeconds(5));
 
-        await Task.Delay(100, Ct);
+        await host.Service.InsertMusicsAsync(
+            [MusicResponses.Bv2],
+            isBeginning: true,
+            cancellationToken: Ct);
+        await MusicTestKit.WaitUntilAsync(
+            () => MusicTestKit.RequestCountFor(host.Handler, MusicResponses.Bv3) >= 2,
+            TimeSpan.FromSeconds(5));
 
-        Assert.Null(host.Service.PrefetchBvid);
-        Assert.False(host.Service.HasPendingPrefetch);
-        Assert.Equal(2, host.Handler.Requests.Count);
+        Assert.True(await host.Service.PlayPlaylistMusicAsync(MusicResponses.Bv1, Ct));
+
+        await MusicTestKit.WaitUntilAsync(
+            () => MusicTestKit.RequestCountFor(host.Handler, MusicResponses.Bv2) >= 4,
+            TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task 插入并播放当前曲目_重算预取()
+    {
+        using var host = MusicTestKit.Create(cacheTtl: TimeSpan.Zero);
+        await host.Service.InsertMusicsAsync(
+            [MusicResponses.Bv1, MusicResponses.Bv2, MusicResponses.Bv3],
+            cancellationToken: Ct);
+        await MusicTestKit.WaitUntilAsync(
+            () => MusicTestKit.RequestCountFor(host.Handler, MusicResponses.Bv2) >= 2,
+            TimeSpan.FromSeconds(5));
+
+        Assert.True(await host.Service.InsertAndPlayAsync(
+            [MusicResponses.Bv1, MusicResponses.Bv4],
+            PlaylistInsertPosition.End,
+            Ct));
+
+        Assert.Equal(
+            [MusicResponses.Bv2, MusicResponses.Bv3, MusicResponses.Bv1, MusicResponses.Bv4],
+            Bvids(host));
+        await MusicTestKit.WaitUntilAsync(
+            () => MusicTestKit.RequestCountFor(host.Handler, MusicResponses.Bv4) >= 2,
+            TimeSpan.FromSeconds(5));
     }
 
     private static Func<string, HttpResponseMessage> FailingFor(string bvid)

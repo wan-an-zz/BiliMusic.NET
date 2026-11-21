@@ -59,6 +59,21 @@ public sealed class MusicFileSourceTests
     }
 
     [Fact]
+    public void 分块请求瞬时失败_重试一次()
+    {
+        var data = CreateData(1024);
+        var handler = new RangeHandler(data) { FailFirstGet = true };
+        using var http = new HttpClient(handler);
+        using var source = new HttpFileSource("https://cdn.example/a.m4s", http);
+        source.EnsureLength();
+
+        var actual = Read(source, 64);
+
+        Assert.Equal(data[..64], actual);
+        Assert.Equal(2, handler.GetCount);
+    }
+
+    [Fact]
     public void HEAD失败时用Range0到0取长度()
     {
         var data = CreateData(4096);
@@ -140,9 +155,13 @@ public sealed class MusicFileSourceTests
 
     private sealed class RangeHandler(byte[] data) : HttpMessageHandler
     {
+        private bool _failed;
+
         public HttpStatusCode HeadStatus { get; init; } = HttpStatusCode.OK;
 
         public bool IgnoreRange { get; init; }
+
+        public bool FailFirstGet { get; init; }
 
         public int HeadCount { get; private set; }
 
@@ -171,6 +190,12 @@ public sealed class MusicFileSourceTests
             }
 
             GetCount++;
+            if (FailFirstGet && !_failed)
+            {
+                _failed = true;
+                throw new HttpRequestException("transient");
+            }
+
             var range = request.Headers.Range?.Ranges.FirstOrDefault();
             if (IgnoreRange || range is null)
             {

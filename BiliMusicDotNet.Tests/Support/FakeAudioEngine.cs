@@ -8,18 +8,21 @@ using BiliMusicDotNet.Models.Music;
 namespace BiliMusicDotNet.Tests.Support;
 
 /// <summary>
-/// 内存音频引擎：记录每次建流的 URL 与偏移，并可手动触发播完事件。
+/// 内存音频引擎：记录每次建流的地址与尝试顺序，并可手动触发播完事件。
 /// </summary>
 internal sealed class FakeAudioEngine : IAudioEngine
 {
-    /// <summary>按顺序记录的建流调用。</summary>
+    /// <summary>建流成功的调用记录。</summary>
     public List<LoadCall> Loads { get; } = [];
 
-    /// <summary>下次 Load 要抛出的异常；为空表示成功。</summary>
-    public Queue<Exception> LoadFailures { get; } = new();
+    /// <summary>按顺序记录的每次地址尝试，包含失败的地址。</summary>
+    public List<Uri> AttemptedSources { get; } = [];
 
-    /// <summary>是否支持从非零字节偏移建流；默认关闭，与真实文件回调实现一致。</summary>
-    public bool SupportsOffset { get; set; }
+    /// <summary>命中集合的地址会建流失败，用于模拟主地址失效。</summary>
+    public HashSet<string> FailingUrls { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>下次 Load 整体抛出的异常；为空表示成功。</summary>
+    public Queue<Exception> LoadFailures { get; } = new();
 
     /// <summary>Initialize 被调用的次数。</summary>
     public int InitializeCount { get; private set; }
@@ -27,10 +30,8 @@ internal sealed class FakeAudioEngine : IAudioEngine
     /// <summary>Play 被调用的次数。</summary>
     public int PlayCount { get; private set; }
 
-    /// <summary>按顺序记录的建流 URL（去掉附加的 HTTP 头）。</summary>
-    public IReadOnlyList<string> LoadedUrls => Loads
-        .Select(call => call.Url.Split("\r\n", StringSplitOptions.None)[0])
-        .ToArray();
+    /// <summary>按顺序记录的建流成功地址。</summary>
+    public IReadOnlyList<string> LoadedUrls => Loads.Select(call => call.Url.ToString()).ToArray();
 
     /// <summary>Dispose 是否已调用。</summary>
     public bool Disposed { get; private set; }
@@ -51,9 +52,6 @@ internal sealed class FakeAudioEngine : IAudioEngine
     public TimeSpan Position { get; set; }
 
     /// <inheritdoc />
-    public long PositionBytes { get; set; }
-
-    /// <inheritdoc />
     public TimeSpan Duration { get; set; }
 
     /// <inheritdoc />
@@ -63,26 +61,37 @@ internal sealed class FakeAudioEngine : IAudioEngine
     public void Initialize() => InitializeCount++;
 
     /// <inheritdoc />
-    public long Load(string url, long offsetBytes = 0, TimeSpan basePosition = default)
+    public long Load(IReadOnlyList<Uri> sources)
     {
-        if (offsetBytes > 0 && !SupportsOffset)
-        {
-            throw new MusicPlaybackException("文件回调模式不支持从中间位置恢复。");
-        }
-
         if (LoadFailures.Count > 0)
         {
             throw LoadFailures.Dequeue();
         }
 
-        Loads.Add(new LoadCall(url, offsetBytes, basePosition));
-        Generation++;
-        HasStream = true;
-        HasEnded = false;
-        State = MusicPlaybackState.Stopped;
-        Position = basePosition;
-        PositionBytes = offsetBytes;
-        return Generation;
+        List<string>? failures = null;
+        for (var index = 0; index < sources.Count; index++)
+        {
+            var uri = sources[index];
+            AttemptedSources.Add(uri);
+            if (FailingUrls.Contains(uri.ToString()))
+            {
+                failures ??= [];
+                failures.Add($"{index + 1}/{sources.Count}:{uri.Host}");
+                continue;
+            }
+
+            Loads.Add(new LoadCall(uri));
+            Generation++;
+            HasStream = true;
+            HasEnded = false;
+            State = MusicPlaybackState.Stopped;
+            Position = TimeSpan.Zero;
+            return Generation;
+        }
+
+        var detail = failures is null ? string.Empty : string.Join("，", failures);
+        throw new MusicPlaybackException(
+            $"全部 {sources.Count} 个音频地址都无法建流（{detail}）。");
     }
 
     /// <inheritdoc />
@@ -109,12 +118,6 @@ internal sealed class FakeAudioEngine : IAudioEngine
     }
 
     /// <inheritdoc />
-    public void Stop()
-    {
-        State = MusicPlaybackState.Stopped;
-    }
-
-    /// <inheritdoc />
     public void Unload()
     {
         HasStream = false;
@@ -122,7 +125,6 @@ internal sealed class FakeAudioEngine : IAudioEngine
         State = MusicPlaybackState.Idle;
         Generation++;
         Position = TimeSpan.Zero;
-        PositionBytes = 0;
     }
 
     /// <summary>模拟当前流自然播完。</summary>
@@ -156,9 +158,7 @@ internal sealed class FakeAudioEngine : IAudioEngine
         PlaybackEnded = null;
     }
 
-    /// <summary>一次建流记录。</summary>
-    /// <param name="Url">传给 BASS 的完整请求字符串。</param>
-    /// <param name="OffsetBytes">起始字节偏移。</param>
-    /// <param name="BasePosition">位置基准。</param>
-    public sealed record LoadCall(string Url, long OffsetBytes, TimeSpan BasePosition);
+    /// <summary>一次成功的建流记录。</summary>
+    /// <param name="Url">实际建流使用的地址。</param>
+    public sealed record LoadCall(Uri Url);
 }

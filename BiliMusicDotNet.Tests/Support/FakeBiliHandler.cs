@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 
@@ -12,8 +13,8 @@ namespace BiliMusicDotNet.Tests.Support;
 /// </remarks>
 public sealed class FakeBiliHandler(Func<string, HttpResponseMessage> responder) : HttpMessageHandler
 {
-    /// <summary>按到达顺序记录的请求。</summary>
-    public List<CapturedRequest> Requests { get; } = [];
+    /// <summary>按到达顺序记录的请求；并发预取时可安全追加。</summary>
+    public ConcurrentQueue<CapturedRequest> Requests { get; } = new();
 
     /// <summary>轮询接口被调用的次数，用于断言"该停的时候真的停了"。</summary>
     public int PollCount { get; private set; }
@@ -45,7 +46,7 @@ public sealed class FakeBiliHandler(Func<string, HttpResponseMessage> responder)
     {
         var uri = request.RequestUri!.AbsoluteUri;
 
-        Requests.Add(new CapturedRequest(
+        Requests.Enqueue(new CapturedRequest(
             request.RequestUri!,
             Header(request, "Referer") ?? request.Headers.Referrer?.ToString(),
             Header(request, "Cookie"),

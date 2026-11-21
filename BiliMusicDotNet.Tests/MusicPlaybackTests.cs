@@ -12,7 +12,7 @@ public sealed class MusicPlaybackTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public void 初始状态为Idle()
+    public async Task 没有当前曲目时_控制方法返回false()
     {
         using var host = MusicTestKit.Create();
 
@@ -21,13 +21,6 @@ public sealed class MusicPlaybackTests
         Assert.Equal(MusicPlaybackState.Idle, host.Service.State);
         Assert.Equal(TimeSpan.Zero, host.Service.Position);
         Assert.Equal(TimeSpan.Zero, host.Service.Duration);
-    }
-
-    [Fact]
-    public async Task 没有当前曲目时_控制方法返回false()
-    {
-        using var host = MusicTestKit.Create();
-
         Assert.False(await host.Service.PauseAsync(Ct));
         Assert.False(await host.Service.ResumeAsync(Ct));
         Assert.False(await host.Service.PlayNextAsync(Ct));
@@ -41,11 +34,11 @@ public sealed class MusicPlaybackTests
         using var host = MusicTestKit.Create();
         await host.Service.InsertMusicsAsync([MusicResponses.Bv1], cancellationToken: Ct);
         host.Audio.Position = TimeSpan.FromSeconds(42);
-        host.Audio.PositionBytes = 12345;
 
         Assert.True(await host.Service.PauseAsync(Ct));
         Assert.Equal(MusicPlaybackState.Paused, host.Service.State);
         Assert.Equal(TimeSpan.FromSeconds(42), host.Service.Position);
+        Assert.True(await host.Service.PauseAsync(Ct));
 
         Assert.True(await host.Service.ResumeAsync(Ct));
         Assert.Equal(MusicPlaybackState.Playing, host.Service.State);

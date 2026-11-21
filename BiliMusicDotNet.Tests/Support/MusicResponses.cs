@@ -88,6 +88,33 @@ public static class MusicResponses
     /// <returns>HTTP 响应。</returns>
     public static HttpResponseMessage PlayUrl() => Responses.Json(PlayUrlBody());
 
+    /// <summary>构造指定音频地址的 playurl 响应。</summary>
+    /// <param name="baseUrl">主地址。</param>
+    /// <param name="backupUrl">可选备用地址。</param>
+    /// <returns>HTTP 响应。</returns>
+    public static HttpResponseMessage PlayUrl(string baseUrl, string? backupUrl = null)
+        => Responses.Json(PlayUrlBody(AudioJson(baseUrl, backupUrl)));
+
+    /// <summary>构造单条 DASH 音频 JSON。</summary>
+    /// <param name="baseUrl">主地址。</param>
+    /// <param name="backupUrl">可选备用地址。</param>
+    /// <param name="id">音质 id。</param>
+    /// <param name="bandwidth">带宽。</param>
+    /// <returns>JSON 文本。</returns>
+    public static string AudioJson(
+        string baseUrl,
+        string? backupUrl = null,
+        int id = 30280,
+        long bandwidth = 192000)
+        => JsonSerializer.Serialize(new
+        {
+            id,
+            baseUrl,
+            backupUrl = backupUrl is null ? Array.Empty<string>() : new[] { backupUrl },
+            bandwidth,
+            mimeType = "audio/mp4",
+        });
+
     /// <summary>构造包含高低两档音质的 playurl 响应体。</summary>
     /// <param name="audioJson">可选的 audio 数组文本。</param>
     /// <returns>JSON 文本。</returns>

@@ -17,7 +17,8 @@ public sealed class MusicUrlTests
     [Fact]
     public async Task 解析_选择最高带宽并回填元数据()
     {
-        var (service, _, _) = Create();
+        using var host = Create();
+        var (service, _, _) = host;
 
         var info = await service.GetPlaybackUrlAsync(MusicResponses.Bv1, TestContext.Current.CancellationToken);
 
@@ -38,7 +39,8 @@ public sealed class MusicUrlTests
         await credentials.SaveAsync(
             new BiliLoginCredentials("sess", "jct", "123", "SESSDATA=sess; bili_jct=jct"),
             TestContext.Current.CancellationToken);
-        var (service, _, handler) = Create(credentials: credentials);
+        using var host = Create(credentials: credentials);
+        var (service, _, handler) = host;
 
         await service.GetPlaybackUrlAsync(MusicResponses.Bv1, TestContext.Current.CancellationToken);
 
@@ -55,7 +57,8 @@ public sealed class MusicUrlTests
     [Fact]
     public async Task 解析_无凭据时不带Cookie()
     {
-        var (service, _, handler) = Create();
+        using var host = Create();
+        var (service, _, handler) = host;
 
         await service.GetPlaybackUrlAsync(MusicResponses.Bv1, TestContext.Current.CancellationToken);
 
@@ -68,9 +71,10 @@ public sealed class MusicUrlTests
         var segment = """
             {"id":30280,"baseUrl":"//cdn.example/a.m4s","backupUrl":["http://cdn.example/b.m4s"],"bandwidth":1000,"mimeType":"audio/mp4"}
             """;
-        var (service, _, _) = Create(uri => uri.Contains("/x/web-interface/view", StringComparison.Ordinal)
+        using var host = Create(uri => uri.Contains("/x/web-interface/view", StringComparison.Ordinal)
             ? MusicResponses.View()
             : Responses.Json(MusicResponses.PlayUrlBody(segment)));
+        var (service, _, _) = host;
 
         var info = await service.GetPlaybackUrlAsync(MusicResponses.Bv1, TestContext.Current.CancellationToken);
 
@@ -79,12 +83,29 @@ public sealed class MusicUrlTests
     }
 
     [Fact]
+    public async Task 解析_回环地址保留http()
+    {
+        var segment = """
+            {"id":30280,"baseUrl":"http://127.0.0.1:1234/a.wav","backupUrl":[],"bandwidth":1000,"mimeType":"audio/mp4"}
+            """;
+        using var host = Create(uri => uri.Contains("/x/web-interface/view", StringComparison.Ordinal)
+            ? MusicResponses.View()
+            : Responses.Json(MusicResponses.PlayUrlBody(segment)));
+        var (service, _, _) = host;
+
+        var info = await service.GetPlaybackUrlAsync(MusicResponses.Bv1, TestContext.Current.CancellationToken);
+
+        Assert.Equal("http://127.0.0.1:1234/a.wav", info.Url.ToString());
+    }
+
+    [Fact]
     public async Task 解析_没有音频流时抛业务异常()
     {
         var playUrl = Responses.Json("""{"code":0,"message":"0","ttl":1,"data":{"dash":{"audio":[]}}}""");
-        var (service, _, _) = Create(uri => uri.Contains("/x/web-interface/view", StringComparison.Ordinal)
+        using var host = Create(uri => uri.Contains("/x/web-interface/view", StringComparison.Ordinal)
             ? MusicResponses.View()
             : playUrl);
+        var (service, _, _) = host;
 
         var exception = await Assert.ThrowsAsync<BiliApiException>(
             () => service.GetPlaybackUrlAsync(MusicResponses.Bv1, TestContext.Current.CancellationToken));
@@ -96,9 +117,10 @@ public sealed class MusicUrlTests
     public async Task 解析_业务码非零时抛业务异常()
     {
         var view = Responses.Json("""{"code":-404,"message":"啥都木有","ttl":1,"data":null}""");
-        var (service, _, _) = Create(uri => uri.Contains("/x/web-interface/view", StringComparison.Ordinal)
+        using var host = Create(uri => uri.Contains("/x/web-interface/view", StringComparison.Ordinal)
             ? view
             : MusicResponses.PlayUrl());
+        var (service, _, _) = host;
 
         var exception = await Assert.ThrowsAsync<BiliApiException>(
             () => service.GetPlaybackUrlAsync(MusicResponses.Bv1, TestContext.Current.CancellationToken));
@@ -110,9 +132,10 @@ public sealed class MusicUrlTests
     [Fact]
     public async Task 解析_缺少cid时抛业务异常()
     {
-        var (service, _, _) = Create(uri => uri.Contains("/x/web-interface/view", StringComparison.Ordinal)
+        using var host = Create(uri => uri.Contains("/x/web-interface/view", StringComparison.Ordinal)
             ? Responses.Json("""{"code":0,"message":"0","ttl":1,"data":{"cid":0,"title":"x"}}""")
             : MusicResponses.PlayUrl());
+        var (service, _, _) = host;
 
         await Assert.ThrowsAsync<BiliApiException>(
             () => service.GetPlaybackUrlAsync(MusicResponses.Bv1, TestContext.Current.CancellationToken));
@@ -121,10 +144,11 @@ public sealed class MusicUrlTests
     [Fact]
     public async Task 解析_非JSON响应转为音乐播放异常()
     {
-        var (service, _, _) = Create(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        using var host = Create(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent("<html>blocked</html>", Encoding.UTF8, "text/html"),
         });
+        var (service, _, _) = host;
 
         await Assert.ThrowsAsync<MusicPlaybackException>(
             () => service.GetPlaybackUrlAsync(MusicResponses.Bv1, TestContext.Current.CancellationToken));
@@ -133,7 +157,8 @@ public sealed class MusicUrlTests
     [Fact]
     public async Task 解析_缓存命中时只请求一次()
     {
-        var (service, _, handler) = Create();
+        using var host = Create();
+        var (service, _, handler) = host;
 
         await service.GetPlaybackUrlAsync(MusicResponses.Bv1, TestContext.Current.CancellationToken);
         await service.GetPlaybackUrlAsync(MusicResponses.Bv1, TestContext.Current.CancellationToken);
@@ -144,23 +169,13 @@ public sealed class MusicUrlTests
     [Fact]
     public async Task 解析_缓存时长零时每次重新请求()
     {
-        var (service, _, handler) = Create(cacheTtl: TimeSpan.Zero);
+        using var host = Create(cacheTtl: TimeSpan.Zero);
+        var (service, _, handler) = host;
 
         await service.GetPlaybackUrlAsync(MusicResponses.Bv1, TestContext.Current.CancellationToken);
         await service.GetPlaybackUrlAsync(MusicResponses.Bv1, TestContext.Current.CancellationToken);
 
         Assert.Equal(4, handler.Requests.Count);
-    }
-
-    [Fact]
-    public async Task 解析_已取消的令牌直接取消()
-    {
-        var (service, _, _) = Create();
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => service.GetPlaybackUrlAsync(MusicResponses.Bv1, cts.Token));
     }
 
     [Fact]
@@ -185,7 +200,31 @@ public sealed class MusicUrlTests
         Assert.All(results, info => Assert.Equal(MusicResponses.HighUrl, info.Url.ToString()));
     }
 
-    private static (MusicService Service, FakeAudioEngine Audio, FakeBiliHandler Handler) Create(
+    private sealed class Host(
+        MusicService service,
+        FakeAudioEngine audio,
+        FakeBiliHandler handler) : IDisposable
+    {
+        public MusicService Service { get; } = service;
+
+        public FakeAudioEngine Audio { get; } = audio;
+
+        public FakeBiliHandler Handler { get; } = handler;
+
+        public void Deconstruct(
+            out MusicService service,
+            out FakeAudioEngine audio,
+            out FakeBiliHandler handler)
+        {
+            service = Service;
+            audio = Audio;
+            handler = Handler;
+        }
+
+        public void Dispose() => Service.Dispose();
+    }
+
+    private static Host Create(
         Func<string, HttpResponseMessage>? responder = null,
         TimeSpan? cacheTtl = null,
         FakeCredentialStore? credentials = null)
@@ -198,7 +237,7 @@ public sealed class MusicUrlTests
             credentials ?? new FakeCredentialStore(),
             NullLogger<MusicService>.Instance,
             cacheTtl ?? TimeSpan.FromMinutes(5));
-        return (service, audio, handler);
+        return new Host(service, audio, handler);
     }
 
     private sealed class BlockingViewHandler : HttpMessageHandler

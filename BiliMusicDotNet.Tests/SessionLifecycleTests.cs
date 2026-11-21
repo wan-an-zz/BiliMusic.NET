@@ -35,7 +35,7 @@ public sealed class SessionLifecycleTests
         Assert.Equal(LoginState.LoggedIn, service.State);
         Assert.Equal(123456, service.CurrentProfile?.Mid);
         Assert.Equal(1, store.LoadCount);
-        Assert.Contains("bili_jct=demo-jct-value", handler.Requests[^1].Cookie ?? string.Empty, StringComparison.Ordinal);
+        Assert.Contains("bili_jct=demo-jct-value", handler.Requests.Last().Cookie ?? string.Empty, StringComparison.Ordinal);
     }
 
     [Fact]

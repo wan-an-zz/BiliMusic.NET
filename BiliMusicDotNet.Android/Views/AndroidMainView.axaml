@@ -8,10 +8,16 @@
              mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
              x:DataType="vm:MainViewModel"
              x:Class="BiliMusicDotNet.Android.Views.AndroidMainView">
-    
-    <cheryl:InteractiveContainer>
-        <ac:BottomNavControl ItemsResource="{Binding AllViews}"
-                             SelectedItem="{Binding SelectedNavItem, Mode=TwoWay}"/>
-    </cheryl:InteractiveContainer>
-    
+
+    <!-- 根是 Grid：内层仍是原来的导航容器，最上层多一个 Toast 层。 -->
+    <Grid>
+        <cheryl:InteractiveContainer>
+            <ac:BottomNavControl ItemsResource="{Binding AllViews}"
+                                 SelectedItem="{Binding SelectedNavItem, Mode=TwoWay}"/>
+        </cheryl:InteractiveContainer>
+
+        <!-- Toast 层：盖在最上层且不参与命中测试，不挡返回键与页面操作。 -->
+        <Panel x:Name="ToastSurface" IsHitTestVisible="False" />
+    </Grid>
+
 </UserControl>

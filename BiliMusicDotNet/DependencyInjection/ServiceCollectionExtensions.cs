@@ -1,5 +1,6 @@
 using System;
 using BiliMusicDotNet.Abstracts;
+using BiliMusicDotNet.Controls.Toast;
 using BiliMusicDotNet.Logging;
 using BiliMusicDotNet.Services;
 using BiliMusicDotNet.Services.Settings;
@@ -58,9 +59,15 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
         services.AddSingleton<ICoverImageService, CoverImageService>();
 
-        // 提示：桌面用 SukiUI，安卓在各自的平台分支替换。
+        // 提示：桌面用 SukiUI 的 Toast，安卓用 CherylUI 自绘宿主。
+#if ANDROID
+        services.AddSingleton<CherylToastPresenter>();
+        services.AddSingleton<CherylToastService>();
+        services.AddSingleton<IToastService>(sp => sp.GetRequiredService<CherylToastService>());
+#else
         services.AddSingleton<SukiToastService>();
         services.AddSingleton<IToastService>(sp => sp.GetRequiredService<SukiToastService>());
+#endif
 
         return services;
     }

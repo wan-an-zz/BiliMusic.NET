@@ -1,3 +1,4 @@
+using System;
 using BiliMusicDotNet.Abstracts;
 using BiliMusicDotNet.Logging;
 using BiliMusicDotNet.Services;
@@ -46,6 +47,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IMusicService, MusicService>();
         services.AddSingleton<IPlaybackClock, PlaybackClock>();
         services.AddSingleton<IWbiSigner, WbiSigner>();
+        services.AddSingleton<IBiliApiClient, BiliApiClient>();
+        services.AddSingleton(TimeProvider.System);
 
         return services;
     }

@@ -14,6 +14,10 @@
         <Style Selector="Grid.track-row.unavailable">
             <Setter Property="Opacity" Value="0.45"/>
         </Style>
+        <!-- 当前播放曲目：浅色底 + 左侧竖条。 -->
+        <Style Selector="Grid.track-row.current">
+            <Setter Property="Background" Value="#142E7BFF"/>
+        </Style>
         <Style Selector="Button.track-action">
             <Setter Property="Padding" Value="8,4"/>
             <Setter Property="FontSize" Value="12"/>
@@ -34,6 +38,7 @@
                 <DataTemplate x:DataType="vm:TrackRowViewModel">
                     <Grid Classes="track-row"
                           Classes.unavailable="{Binding !IsAvailable}"
+                          Classes.current="{Binding IsCurrent}"
                           ColumnDefinitions="Auto,*,Auto,Auto"
                           ColumnSpacing="12"
                           Margin="0,4">

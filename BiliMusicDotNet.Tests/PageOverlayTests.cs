@@ -1,4 +1,5 @@
 using Avalonia.Headless.XUnit;
+using BiliMusicDotNet.Models.Navigation;
 using BiliMusicDotNet.Services;
 using BiliMusicDotNet.Tests.Support;
 using BiliMusicDotNet.ViewModels;
@@ -69,6 +70,22 @@ public sealed class PageOverlayTests
 
         Assert.False(main.IsOverlayOpen);
         Assert.Null(main.OverlayContent);
+        Assert.Same(first, main.SelectedNavItem);
+    }
+
+    [AvaloniaFact]
+    public void 同项再点击经策略与关闭命令关掉覆盖页()
+    {
+        var main = NewMain(out _, out var settings, out _);
+        var first = main.AllViews[0];
+        main.SelectedNavItem = first;
+        settings.ToggleCommand.Execute(null);
+
+        // 导航控件在同项点击时先问策略，再执行外壳绑定的关闭命令。
+        Assert.True(NavSelectionPolicy.ShouldRaiseRepeated(main.SelectedNavItem, first));
+        main.CloseOverlayCommand.Execute(null);
+
+        Assert.False(main.IsOverlayOpen);
         Assert.Same(first, main.SelectedNavItem);
     }
 

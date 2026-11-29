@@ -45,6 +45,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ISettingService, SettingService>();
         services.AddSingleton<IMusicService, MusicService>();
         services.AddSingleton<IPlaybackClock, PlaybackClock>();
+        services.AddSingleton<IWbiSigner, WbiSigner>();
 
         return services;
     }

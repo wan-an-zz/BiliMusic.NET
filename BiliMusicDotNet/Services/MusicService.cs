@@ -811,6 +811,9 @@ public sealed class MusicService : IMusicService
             Title = info.Title ?? existing.Title,
             OwnerName = info.OwnerName ?? existing.OwnerName,
             Duration = info.Duration ?? existing.Duration,
+            CoverUri = info.CoverUri ?? existing.CoverUri,
+            OwnerMid = info.OwnerMid ?? existing.OwnerMid,
+            IsAvailable = info.IsAvailable && existing.IsAvailable,
         };
         _playlist[index] = merged;
         return merged;
@@ -1043,7 +1046,9 @@ public sealed class MusicService : IMusicService
             cid,
             GetString(data, "title"),
             owner,
-            duration > 0 ? TimeSpan.FromSeconds(duration) : null);
+            duration > 0 ? TimeSpan.FromSeconds(duration) : null,
+            NormalizeUrl(GetString(data, "pic")),
+            ReadOwnerMid(data));
     }
 
     private async Task<List<AudioCandidate>> GetPlayUrlAsync(
@@ -1189,7 +1194,9 @@ public sealed class MusicService : IMusicService
             bvid,
             NullIfWhiteSpace(view.Title),
             NullIfWhiteSpace(view.Owner),
-            view.Duration);
+            view.Duration,
+            view.CoverUri,
+            view.OwnerMid);
 
         return new MusicStreamInfo(
             track,
@@ -1278,6 +1285,18 @@ public sealed class MusicService : IMusicService
             ? result
             : 0;
 
+    private static long? ReadOwnerMid(JsonElement data)
+    {
+        if (!data.TryGetProperty("owner", out var owner) || owner.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        return owner.TryGetProperty("mid", out var mid) && mid.TryGetInt64(out var value)
+            ? value
+            : null;
+    }
+
     private static string? NullIfWhiteSpace(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
@@ -1316,7 +1335,13 @@ public sealed class MusicService : IMusicService
 
     private sealed record CacheEntry(MusicStreamInfo Info, DateTimeOffset ExpiresAt);
 
-    private sealed record ViewInfo(long Cid, string? Title, string? Owner, TimeSpan? Duration);
+    private sealed record ViewInfo(
+        long Cid,
+        string? Title,
+        string? Owner,
+        TimeSpan? Duration,
+        Uri? CoverUri,
+        long? OwnerMid);
 
     private sealed record AudioCandidate(
         string? BaseUrl,

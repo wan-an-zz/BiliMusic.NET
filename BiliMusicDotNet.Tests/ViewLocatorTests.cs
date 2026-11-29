@@ -18,9 +18,14 @@ public class ViewLocatorTests
     [AvaloniaFact]
     public void 关于页内容能解析出已注入数据上下文的视图()
     {
+        var settings = new SettingViewModel(
+            new Support.FakeSettingsService(),
+            new Services.PageNavigator());
+
         AssertResolves<AboutPageView, AboutPageViewModel>(new AboutPageViewModel(
             new HeadlessServices.StubLoginService(),
-            CommunityToolkit.Mvvm.Messaging.WeakReferenceMessenger.Default));
+            CommunityToolkit.Mvvm.Messaging.WeakReferenceMessenger.Default,
+            settings));
     }
 
     [AvaloniaFact]

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -11,11 +12,17 @@ namespace BiliMusicDotNet.Desktop.Views;
 /// </summary>
 public partial class DesktopMainWindow : Window
 {
+    private readonly SettingViewModel _settings;
+
     public DesktopMainWindow()
     {
         InitializeComponent();
 
         DataContext = App.Services!.GetRequiredService<MainViewModel>();
+
+        // 标题栏齿轮不认识主视图模型：设置页自己管页面栈，齿轮只切它的打开状态。
+        _settings = App.Services.GetRequiredService<SettingViewModel>();
+        _settings.PropertyChanged += OnSettingsPropertyChanged;
     }
 
     /// <summary>在标题栏空白处按住左键拖动窗口。</summary>
@@ -41,6 +48,23 @@ public partial class DesktopMainWindow : Window
     private void OnMaximizeClick(object? sender, RoutedEventArgs e) => ToggleMaximize();
 
     private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
+
+    private void OnSettingsClick(object? sender, RoutedEventArgs e) => _settings.ToggleCommand.Execute(null);
+
+    private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(SettingViewModel.IsOpen))
+            return;
+
+        if (_settings.IsOpen)
+        {
+            SettingsButton.Classes.Add("active");
+        }
+        else
+        {
+            SettingsButton.Classes.Remove("active");
+        }
+    }
 
     private void ToggleMaximize() =>
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;

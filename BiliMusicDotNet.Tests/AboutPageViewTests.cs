@@ -8,6 +8,7 @@ using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using BiliMusicDotNet.Models.Login;
+using BiliMusicDotNet.Services;
 using BiliMusicDotNet.Tests.Support;
 using BiliMusicDotNet.ViewModels;
 using BiliMusicDotNet.Views;
@@ -25,7 +26,9 @@ namespace BiliMusicDotNet.Tests;
 /// </remarks>
 public class AboutPageViewTests
 {
-    private static AboutPageViewModel NewModel(out HeadlessServices.StubLoginService login)
+    private static AboutPageViewModel NewModel(
+        out HeadlessServices.StubLoginService login,
+        SettingViewModel? settings = null)
     {
         login = new HeadlessServices.StubLoginService
         {
@@ -35,8 +38,11 @@ public class AboutPageViewTests
                 DateTimeOffset.Now.AddMinutes(3)),
         };
 
-        return new AboutPageViewModel(login, WeakReferenceMessenger.Default);
+        return new AboutPageViewModel(login, WeakReferenceMessenger.Default, settings ?? NewSettingsPage());
     }
+
+    private static SettingViewModel NewSettingsPage(PageNavigator? navigator = null)
+        => new(new FakeSettingsService(), navigator ?? new PageNavigator());
 
     private static async Task<Window> MountAsync(AboutPageView view, double width = 800, double height = 600)
         => await HeadlessViewHost.MountAsync(view, width, height);
@@ -244,18 +250,18 @@ public class AboutPageViewTests
     }
 
     [AvaloniaFact]
-    public async Task 点击设置入口触发OpenSettingsRequested()
+    public async Task 点击设置入口会把设置页压栈()
     {
-        var model = NewModel(out _);
+        var navigator = new PageNavigator();
+        var settings = NewSettingsPage(navigator);
+        var model = NewModel(out _, settings);
         var view = new AboutPageView { DataContext = model };
         await MountAsync(view);
         var row = view.GetVisualDescendants().OfType<Button>()
             .Single(button => button.Classes.Contains("about-option"));
 
-        var raised = 0;
-        model.OpenSettingsRequested += (_, _) => raised++;
         row.Command!.Execute(null);
 
-        Assert.Equal(1, raised);
+        Assert.Same(settings, navigator.Current);
     }
 }

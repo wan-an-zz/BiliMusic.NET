@@ -94,9 +94,9 @@
                             VerticalAlignment="Center"
                             Margin="0,0,6,0"
                             Spacing="2">
-                    <Button Classes="win-btn"
-                            Classes.active="{Binding IsSettingsOpen}"
-                            Command="{Binding ToggleSettingsCommand}"
+                    <Button x:Name="SettingsButton"
+                            Classes="win-btn"
+                            Click="OnSettingsClick"
                             ToolTip.Tip="设置"
                             CornerRadius="5">
                         <PathIcon Data="{StaticResource IconSettings}"

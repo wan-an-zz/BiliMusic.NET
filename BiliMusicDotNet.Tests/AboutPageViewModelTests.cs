@@ -1,5 +1,6 @@
 using Avalonia.Headless.XUnit;
 using BiliMusicDotNet.Models.Login;
+using BiliMusicDotNet.Services;
 using BiliMusicDotNet.Tests.Support;
 using BiliMusicDotNet.ViewModels;
 using CommunityToolkit.Mvvm.Messaging;
@@ -12,7 +13,10 @@ namespace BiliMusicDotNet.Tests;
 public class AboutPageViewModelTests
 {
     private static AboutPageViewModel NewViewModel(HeadlessServices.StubLoginService login)
-        => new(login, WeakReferenceMessenger.Default);
+        => new(login, WeakReferenceMessenger.Default, NewSettingsPage());
+
+    private static SettingViewModel NewSettingsPage()
+        => new(new FakeSettingsService(), new PageNavigator());
 
     private static BiliUserProfile Profile(string nickname, string? avatarUrl)
         => new(123456, nickname, avatarUrl is null ? null : new Uri(avatarUrl), IsVip: false, Level: 6);

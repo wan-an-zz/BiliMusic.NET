@@ -54,6 +54,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IPageNavigator, PageNavigator>();
         services.AddSingleton<INavigationService, NavigationService>();
         services.AddSingleton<IBackHandler, PageStackBackHandler>();
+        services.AddSingleton<ILocalStorage, LocalStorage>();
+        services.AddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
+        services.AddSingleton<ICoverImageService, CoverImageService>();
 
         return services;
     }

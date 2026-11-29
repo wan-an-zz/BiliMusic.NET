@@ -58,6 +58,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
         services.AddSingleton<ICoverImageService, CoverImageService>();
 
+        // 提示：桌面用 SukiUI，安卓在各自的平台分支替换。
+        services.AddSingleton<SukiToastService>();
+        services.AddSingleton<IToastService>(sp => sp.GetRequiredService<SukiToastService>());
+
         return services;
     }
 }

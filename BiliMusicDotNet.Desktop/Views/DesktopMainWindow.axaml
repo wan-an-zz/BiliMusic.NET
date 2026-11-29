@@ -4,6 +4,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="clr-namespace:BiliMusicDotNet.ViewModels;assembly=BiliMusicDotNet"
         xmlns:dc="clr-namespace:BiliMusicDotNet.Desktop.Controls"
+        xmlns:bc="clr-namespace:BiliMusicDotNet.Controls;assembly=BiliMusicDotNet"
         xmlns:sukiUi="clr-namespace:SukiUI;assembly=SukiUI"
         mc:Ignorable="d" d:DesignWidth="1280" d:DesignHeight="800"
         x:Class="BiliMusicDotNet.Desktop.Views.DesktopMainWindow"
@@ -124,6 +125,12 @@
                     </Button>
                 </StackPanel>
             </Panel>
+
+            <!-- 提示层：根 Grid 最后一个子元素，盖在最上层且不参与命中测试。 -->
+            <bc:ToastHost x:Name="ToastLayer"
+                          HorizontalAlignment="Stretch"
+                          VerticalAlignment="Stretch"
+                          IsHitTestVisible="False" />
         </Grid>
     </Border>
 </Window>

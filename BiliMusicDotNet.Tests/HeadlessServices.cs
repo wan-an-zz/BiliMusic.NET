@@ -48,6 +48,7 @@ internal static class HeadlessServices
         services.AddSingleton<ISettingService>(new FakeSettingService());
         services.AddSingleton<SettingViewModel>();
         services.AddSingleton<ILoginStateService>(new FakeLoginStateService());
+        services.AddSingleton<ISettingsService>(new FakeSettingsService());
 
         // 登录服务的替身：不落盘、不联网、状态恒为未登录。
         services.AddSingleton<IBiliLoginService>(loginService ?? new StubLoginService());

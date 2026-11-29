@@ -2,6 +2,7 @@ using System;
 using BiliMusicDotNet.Abstracts;
 using BiliMusicDotNet.Logging;
 using BiliMusicDotNet.Services;
+using BiliMusicDotNet.Services.Settings;
 using BiliMusicDotNet.ViewModels;
 using BiliMusicDotNet.Views;
 using CommunityToolkit.Mvvm.Messaging;
@@ -45,6 +46,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IBiliLoginService, BiliLoginService>();
         services.AddSingleton<ILoginStateService, LoginStateService>();
         services.AddSingleton<ISettingService, SettingService>();
+        services.AddSingleton<ISettingsService, SettingsService>();
         services.AddSingleton<IMusicService, MusicService>();
         services.AddSingleton<IPlaybackClock, PlaybackClock>();
         services.AddSingleton<IWbiSigner, WbiSigner>();

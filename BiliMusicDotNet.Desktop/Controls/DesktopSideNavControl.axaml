@@ -151,6 +151,18 @@
                     </TransitioningContentControl.PageTransition>
                 </TransitioningContentControl>
             </Border>
+
+            <!-- 覆盖层：压在内容卡片之上，只显示当前覆盖页；背景跟随主题。 -->
+            <Border x:Name="OverlayCard"
+                    IsVisible="{Binding IsOverlayOpen, ElementName=Root}"
+                    Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+                    CornerRadius="14"
+                    ClipToBounds="True">
+                <ContentControl x:Name="OverlayHost"
+                                Content="{Binding OverlayContent, ElementName=Root}"
+                                HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Stretch" />
+            </Border>
         </Grid>
     </Grid>
 </UserControl>

@@ -77,7 +77,10 @@
             <dc:DesktopSideNavControl x:Name="SideNav" 
                                       VerticalAlignment="Stretch" 
                                       ItemsResource="{Binding AllViews}"
-                                      SelectedItem="{Binding SelectedNavItem, Mode=TwoWay}"/>
+                                      SelectedItem="{Binding SelectedNavItem, Mode=TwoWay}"
+                                      OverlayContent="{Binding OverlayContent}"
+                                      IsOverlayOpen="{Binding IsOverlayOpen}"
+                                      RepeatedSelectionCommand="{Binding CloseOverlayCommand}"/>
 
             <!-- 自实现标题栏 -->
             <Panel x:Name="TitleBarChrome"

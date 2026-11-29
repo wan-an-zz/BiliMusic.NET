@@ -13,7 +13,10 @@
     <Grid>
         <cheryl:InteractiveContainer>
             <ac:BottomNavControl ItemsResource="{Binding AllViews}"
-                                 SelectedItem="{Binding SelectedNavItem, Mode=TwoWay}"/>
+                                 SelectedItem="{Binding SelectedNavItem, Mode=TwoWay}"
+                                 OverlayContent="{Binding OverlayContent}"
+                                 IsOverlayOpen="{Binding IsOverlayOpen}"
+                                 RepeatedSelectionCommand="{Binding CloseOverlayCommand}"/>
         </cheryl:InteractiveContainer>
 
         <!-- Toast 层：盖在最上层且不参与命中测试，不挡返回键与页面操作。 -->

@@ -65,12 +65,25 @@ public partial class DesktopSideNavControl : UserControl
             (o, value) => o.SelectedItem = value,
             defaultBindingMode: BindingMode.TwoWay);
 
+    /// <summary>覆盖层当前显示的页面；由外壳绑定。</summary>
+    public static readonly StyledProperty<object?> OverlayContentProperty =
+        AvaloniaProperty.Register<DesktopSideNavControl, object?>(nameof(OverlayContent));
+
+    /// <summary>覆盖层是否打开；打开时压掉导航高亮与指示器。</summary>
+    public static readonly StyledProperty<bool> IsOverlayOpenProperty =
+        AvaloniaProperty.Register<DesktopSideNavControl, bool>(nameof(IsOverlayOpen));
+
+    /// <summary>"同项再点击"时执行的命令；由外壳绑到关闭覆盖层。</summary>
+    public static readonly StyledProperty<ICommand?> RepeatedSelectionCommandProperty =
+        AvaloniaProperty.Register<DesktopSideNavControl, ICommand?>(nameof(RepeatedSelectionCommand));
+
     private readonly ObservableCollection<NavItem> _groupBItems = new();
     private readonly ObservableCollection<NavItem> _groupAItems = new();
     private readonly Dictionary<int, double> _indicatorOffsets = new();
     private NavItem? _selectedItem;
     private NavItem? _pendingSelectedItem;
     private bool _hasExternalSelection;
+    private bool _isOverlayOpen;
     private CancellationTokenSource? _animationCts;
     private double _lastHeight;
 
@@ -118,6 +131,27 @@ public partial class DesktopSideNavControl : UserControl
         set => SetSelectedItem(value);
     }
 
+    /// <summary>覆盖层当前显示的页面。</summary>
+    public object? OverlayContent
+    {
+        get => GetValue(OverlayContentProperty);
+        set => SetValue(OverlayContentProperty, value);
+    }
+
+    /// <summary>覆盖层是否打开。</summary>
+    public bool IsOverlayOpen
+    {
+        get => GetValue(IsOverlayOpenProperty);
+        set => SetValue(IsOverlayOpenProperty, value);
+    }
+
+    /// <summary>"同项再点击"时执行的命令。</summary>
+    public ICommand? RepeatedSelectionCommand
+    {
+        get => GetValue(RepeatedSelectionCommandProperty);
+        set => SetValue(RepeatedSelectionCommandProperty, value);
+    }
+
     /// <summary>模板内点击导航项时调用的命令，参数为该导航项本身。</summary>
     public ICommand SelectItemCommand { get; }
 
@@ -145,6 +179,15 @@ public partial class DesktopSideNavControl : UserControl
         if (item is null)
             return;
 
+        // 覆盖页打开时点当前项 = 关闭覆盖页；此时不改写选中项。
+        if (NavSelectionPolicy.ShouldRaiseRepeated(SelectedItem, item))
+        {
+            if (RepeatedSelectionCommand is { } command && command.CanExecute(null))
+                command.Execute(null);
+
+            return;
+        }
+
         var index = IndexOf(item);
         if (index < 0)
             return;
@@ -162,6 +205,10 @@ public partial class DesktopSideNavControl : UserControl
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+
+        // 先记值：构造期后面会早退，但覆盖层状态必须捕获。
+        if (change.Property == IsOverlayOpenProperty)
+            _isOverlayOpen = change.NewValue is true;
 
         // 构造期（InitializeComponent 之前）具名元素还没就绪，此时不做任何计算。
         if (GroupBItems is null || GroupAItems is null)
@@ -209,6 +256,19 @@ public partial class DesktopSideNavControl : UserControl
         else if (change.Property == ItemTemplateProperty)
         {
             CalculateIndicatorPositions();
+        }
+        else if (change.Property == IsOverlayOpenProperty)
+        {
+            if (_isOverlayOpen)
+            {
+                _animationCts?.Cancel();
+                UpdateSelection();
+                HideIndicator();
+            }
+            else
+            {
+                ResetIndicatorToSelection();
+            }
         }
     }
 
@@ -431,7 +491,7 @@ public partial class DesktopSideNavControl : UserControl
     {
         var flat = FlattenSections();
 
-        if (_hasExternalSelection)
+        if (_hasExternalSelection || _isOverlayOpen)
         {
             foreach (var item in flat)
                 item.IsSelected = false;
@@ -471,6 +531,13 @@ public partial class DesktopSideNavControl : UserControl
 
         CalculateIndicatorPositions();
         UpdateSelection();
+
+        if (_isOverlayOpen)
+        {
+            HideIndicator();
+            return;
+        }
+
         if (_indicatorOffsets.TryGetValue(SelectedIndex, out var offset))
         {
             Indicator.Opacity = 1;
@@ -595,6 +662,12 @@ public partial class DesktopSideNavControl : UserControl
 
     private void OnLayoutUpdated(object? sender, EventArgs e)
     {
+        if (_isOverlayOpen)
+        {
+            HideIndicator();
+            return;
+        }
+
         if (_hasExternalSelection)
         {
             HideIndicator();

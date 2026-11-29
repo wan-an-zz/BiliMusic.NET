@@ -47,6 +47,7 @@ internal static class HeadlessServices
         // 设置页：默认空设置集，视图测试可自行构造带数据的视图模型。
         services.AddSingleton<ISettingService>(new FakeSettingService());
         services.AddSingleton<SettingViewModel>();
+        services.AddSingleton<ILoginStateService>(new FakeLoginStateService());
 
         // 登录服务的替身：不落盘、不联网、状态恒为未登录。
         services.AddSingleton<IBiliLoginService>(loginService ?? new StubLoginService());

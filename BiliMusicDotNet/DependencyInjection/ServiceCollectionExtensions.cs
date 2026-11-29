@@ -49,6 +49,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IWbiSigner, WbiSigner>();
         services.AddSingleton<IBiliApiClient, BiliApiClient>();
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IPageNavigator, PageNavigator>();
+        services.AddSingleton<INavigationService, NavigationService>();
+        services.AddSingleton<IBackHandler, PageStackBackHandler>();
 
         return services;
     }

@@ -123,6 +123,18 @@ public sealed class MusicService : IMusicService
     }
 
     /// <inheritdoc />
+    public double Volume => 0.8;
+
+    /// <inheritdoc />
+    public PlaybackMode Mode => PlaybackMode.Sequential;
+
+    /// <inheritdoc />
+    public bool IsShuffleEnabled => false;
+
+    /// <inheritdoc />
+    public IReadOnlyList<MusicTrack> PlaybackOrder => Playlist;
+
+    /// <inheritdoc />
     public event EventHandler<MusicStateChangedEventArgs>? StateChanged;
 
     /// <inheritdoc />
@@ -416,6 +428,34 @@ public sealed class MusicService : IMusicService
 
         return await TryPlayCoreAsync(first, lease.Token).ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    public Task<bool> SeekAsync(TimeSpan position, CancellationToken cancellationToken = default)
+        => Task.FromResult(false);
+
+    /// <inheritdoc />
+    public Task<bool> SetVolumeAsync(double volume, CancellationToken cancellationToken = default)
+        => Task.FromResult(false);
+
+    /// <inheritdoc />
+    public Task SetPlaybackModeAsync(PlaybackMode mode, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    /// <inheritdoc />
+    public Task SetShuffleAsync(bool enabled, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    /// <inheritdoc />
+    public Task<bool> ClearPlaylistAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(false);
+
+    /// <inheritdoc />
+    public Task<bool> MoveMusicAsync(string bvid, int newIndex, CancellationToken cancellationToken = default)
+        => Task.FromResult(false);
+
+    /// <inheritdoc />
+    public Task<bool> QueueNextAsync(string bvid, CancellationToken cancellationToken = default)
+        => Task.FromResult(false);
 
     /// <summary>解析播放地址；仅供服务内部、测试与探针诊断使用。</summary>
     /// <param name="bvid">BV 号。</param>

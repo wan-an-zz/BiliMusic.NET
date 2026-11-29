@@ -294,7 +294,69 @@ pwsh -File tools/fetch-bass.ps1 -Force   # 强制重新下载
 - 块缓存上限 12 MB；顺序播放通常只占少量块，随机定位会按 LRU 淘汰。
 - 文件回调使用 `StreamSystem.NoBuffer`，读取在 BASS 解码线程上同步执行；单次 Range 请求遇瞬时异常重试一次，仍失败时本次回调返回 EOF，可能表现为提前结束。
 - 不支持从中间字节偏移恢复，也没有 seek；流仍存活时暂停/继续正常，流已结束时从头重播当前曲目。
-- 不实现循环、音量、倍速、随机播放。
+- 循环、音量、随机、跳转、清空队列、移动队列、下一首播放的**接口已声明**，本批是占位实现（见第 16 节），真实行为由播放控制分支实现；倍速不在本批范围。
 - 没有内嵌 BASS_AAC 等解码插件；Windows 由系统解码器处理，本机无 `bass_aac.dll` 也能解码 AAC；Android 由 BASS 的 Android Media codecs 处理，未实机验证。
 - 播放地址缓存 5 分钟，过期后重新请求；B 站签名地址不可长期保存。
 - 真实 B 站音频未在本次受限环境播放（TLS 受限）；真实 BASS 回归使用本地 HTTP WAV/AAC。
+
+## 16. 契约批次新增（并行开发前）
+
+这一节记录"四功能并行开发"的共享契约对播放服务的改动，详情见
+[共享契约开发方案](../../plans/音乐四功能-共享契约开发方案.md)。
+
+### 16.1 曲目模型
+
+`MusicTrack` 追加三个带默认值的字段，旧的四参数构造仍然可用：
+
+| 字段 | 语义 |
+| --- | --- |
+| `Uri? CoverUri` | 封面地址，统一 https；由数据源写入，播放服务解析时顺手回填 |
+| `long? OwnerMid` | UP 主 mid；收藏夹回填，搜索侧恒为 `null` |
+| `bool IsAvailable` | 是否可播放；合并时**只降不升**（`info && existing`） |
+
+回填位置：`GetViewAsync` 读 `pic` 与 `owner.mid`，`UpsertTrack` 合并进播放列表项。
+
+### 16.2 新增成员
+
+~~~csharp
+double Volume { get; }
+PlaybackMode Mode { get; }
+bool IsShuffleEnabled { get; }
+IReadOnlyList<MusicTrack> PlaybackOrder { get; }
+
+Task<bool> SeekAsync(TimeSpan position, CancellationToken cancellationToken = default);
+Task<bool> SetVolumeAsync(double volume, CancellationToken cancellationToken = default);
+Task SetPlaybackModeAsync(PlaybackMode mode, CancellationToken cancellationToken = default);
+Task SetShuffleAsync(bool enabled, CancellationToken cancellationToken = default);
+Task<bool> ClearPlaylistAsync(CancellationToken cancellationToken = default);
+Task<bool> MoveMusicAsync(string bvid, int newIndex, CancellationToken cancellationToken = default);
+Task<bool> QueueNextAsync(string bvid, CancellationToken cancellationToken = default);
+~~~
+
+`PlaybackMode` 三值：`Sequential`（播完最后一首就停）、`RepeatAll`、`RepeatOne`。
+
+**本批占位语义**（播放控制分支会全部替换）：
+
+| 成员 | 本批行为 |
+| --- | --- |
+| `Volume` | 构造时读 `music.defaultVolume`（默认 0.8），运行期不变 |
+| `Mode` | 构造时读 `music.mode`，`Changed` 时同步 |
+| `IsShuffleEnabled` | 构造时读 `music.shuffle`，`Changed` 时同步 |
+| `PlaybackOrder` | 直接返回 `Playlist` |
+| `SeekAsync` / `SetVolumeAsync` / `ClearPlaylistAsync` / `MoveMusicAsync` / `QueueNextAsync` | 返回 `false`，不改状态 |
+| `SetPlaybackModeAsync` / `SetShuffleAsync` | 什么都不做，返回完成的任务 |
+
+### 16.3 播放状态
+
+`MusicPlaybackState` 增加 `Buffering`：内部状态为 `Playing` 且引擎报告 Stalled 时应返回它。
+枚举值本批先合入；Stalled → `Buffering` 的映射由播放控制分支实现。
+所有穷举该枚举的消费方都必须显式处理 `Buffering`，switch 不许用 default 兜住。
+
+### 16.4 设置接入
+
+`MusicService` 的 `ISettingsService` 参数**可空且追加在构造参数末尾**（默认 `null`），
+现有 5 参位置调用保持可编译。为 `null` 时跳过默认值应用并记一条 debug 日志；
+不为 `null` 时构造末尾读入 `music.defaultVolume` / `music.mode` / `music.shuffle`
+并订阅 `Changed`（只处理模式与随机；默认音量只在启动时应用一次）。
+
+单一真源仍是 `MusicService`：任何 ViewModel 都不得在启动时应用或回写这三项。

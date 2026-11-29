@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using BiliMusicDotNet.Abstracts;
 using BiliMusicDotNet.Models.Exceptions;
 using BiliMusicDotNet.Models.Music;
+using BiliMusicDotNet.Models.Settings;
 using Microsoft.Extensions.Logging;
 
 namespace BiliMusicDotNet.Services;
@@ -35,6 +36,7 @@ public sealed class MusicService : IMusicService
     private readonly IAudioEngine _audio;
     private readonly ICredentialService _credential;
     private readonly ILogger<MusicService> _logger;
+    private readonly ISettingsService? _settings;
     private readonly HttpClient _http;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly List<MusicTrack> _playlist = [];
@@ -49,6 +51,9 @@ public sealed class MusicService : IMusicService
     private MusicTrack[] _playlistSnapshot = [];
     private MusicTrack? _current;
     private MusicPlaybackState _state = MusicPlaybackState.Idle;
+    private double _volume = 0.8;
+    private PlaybackMode _mode = PlaybackMode.Sequential;
+    private bool _shuffle;
     private CancellationTokenSource? _prefetchCts;
     private string? _prefetchBvid;
     private int _draining;
@@ -57,13 +62,15 @@ public sealed class MusicService : IMusicService
     /// <summary>由容器创建：默认 HTTP 传输与 BASS 引擎。</summary>
     /// <param name="credentialService">凭据服务；播放地址请求会按需附加 Cookie。</param>
     /// <param name="logger">日志器。</param>
-    public MusicService(ICredentialService credentialService, ILogger<MusicService> logger)
+    /// <param name="settings">设置服务；为 <see langword="null"/> 时跳过默认值应用。</param>
+    public MusicService(ICredentialService credentialService, ILogger<MusicService> logger, ISettingsService? settings = null)
         : this(
             CreateDefaultHandler(),
             new BassAudioEngine(logger: logger),
             credentialService,
             logger,
-            TimeSpan.FromMinutes(5))
+            TimeSpan.FromMinutes(5),
+            settings)
     {
     }
 
@@ -73,18 +80,21 @@ public sealed class MusicService : IMusicService
     /// <param name="credentialService">凭据服务。</param>
     /// <param name="logger">日志器。</param>
     /// <param name="cacheTtl">播放地址缓存时长；为零表示不缓存。</param>
+    /// <param name="settings">设置服务；为 <see langword="null"/> 时跳过默认值应用。</param>
     internal MusicService(
         HttpMessageHandler handler,
         IAudioEngine audio,
         ICredentialService credentialService,
         ILogger<MusicService> logger,
-        TimeSpan? cacheTtl = null)
+        TimeSpan? cacheTtl = null,
+        ISettingsService? settings = null)
     {
         ArgumentNullException.ThrowIfNull(handler);
         _audio = audio ?? throw new ArgumentNullException(nameof(audio));
         _credential = credentialService ?? throw new ArgumentNullException(nameof(credentialService));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _cacheTtl = cacheTtl ?? TimeSpan.FromMinutes(5);
+        _settings = settings;
 
         _http = new HttpClient(handler, disposeHandler: true)
         {
@@ -92,6 +102,7 @@ public sealed class MusicService : IMusicService
         };
 
         _audio.PlaybackEnded += OnPlaybackEnded;
+        ApplyInitialSettings();
     }
 
     /// <inheritdoc />
@@ -121,6 +132,18 @@ public sealed class MusicService : IMusicService
                 : _audio.Duration;
         }
     }
+
+    /// <inheritdoc />
+    public double Volume => _volume;
+
+    /// <inheritdoc />
+    public PlaybackMode Mode => _mode;
+
+    /// <inheritdoc />
+    public bool IsShuffleEnabled => _shuffle;
+
+    /// <inheritdoc />
+    public IReadOnlyList<MusicTrack> PlaybackOrder => Playlist;
 
     /// <inheritdoc />
     public event EventHandler<MusicStateChangedEventArgs>? StateChanged;
@@ -417,6 +440,34 @@ public sealed class MusicService : IMusicService
         return await TryPlayCoreAsync(first, lease.Token).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    public Task<bool> SeekAsync(TimeSpan position, CancellationToken cancellationToken = default)
+        => Task.FromResult(false);
+
+    /// <inheritdoc />
+    public Task<bool> SetVolumeAsync(double volume, CancellationToken cancellationToken = default)
+        => Task.FromResult(false);
+
+    /// <inheritdoc />
+    public Task SetPlaybackModeAsync(PlaybackMode mode, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    /// <inheritdoc />
+    public Task SetShuffleAsync(bool enabled, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    /// <inheritdoc />
+    public Task<bool> ClearPlaylistAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(false);
+
+    /// <inheritdoc />
+    public Task<bool> MoveMusicAsync(string bvid, int newIndex, CancellationToken cancellationToken = default)
+        => Task.FromResult(false);
+
+    /// <inheritdoc />
+    public Task<bool> QueueNextAsync(string bvid, CancellationToken cancellationToken = default)
+        => Task.FromResult(false);
+
     /// <summary>解析播放地址；仅供服务内部、测试与探针诊断使用。</summary>
     /// <param name="bvid">BV 号。</param>
     /// <param name="cancellationToken">取消令牌。</param>
@@ -487,6 +538,11 @@ public sealed class MusicService : IMusicService
         CancelPrefetch();
         _audio.PlaybackEnded -= OnPlaybackEnded;
 
+        if (_settings is not null)
+        {
+            _settings.Changed -= OnSettingsChanged;
+        }
+
         if (!_gate.Wait(TimeSpan.FromSeconds(5)))
         {
             // 仍有操作在使用引擎；此时释放会造成 use-after-dispose，宁可延后到进程退出。
@@ -511,6 +567,39 @@ public sealed class MusicService : IMusicService
         _http.Dispose();
         _disposeCts.Dispose();
     }
+
+    private void ApplyInitialSettings()
+    {
+        if (_settings is null)
+        {
+            _logger.LogDebug("未注入 ISettingsService，跳过播放默认值应用。");
+            return;
+        }
+
+        _volume = ClampVolume(_settings.Get(MusicSettings.DefaultVolume));
+        _mode = _settings.Get(MusicSettings.Mode);
+        _shuffle = _settings.Get(MusicSettings.Shuffle);
+        _settings.Changed += OnSettingsChanged;
+    }
+
+    private void OnSettingsChanged(object? sender, SettingChangedEventArgs e)
+    {
+        if (_settings is null)
+        {
+            return;
+        }
+
+        if (string.Equals(e.Key, MusicSettings.Mode.Key, StringComparison.Ordinal))
+        {
+            _mode = _settings.Get(MusicSettings.Mode);
+        }
+        else if (string.Equals(e.Key, MusicSettings.Shuffle.Key, StringComparison.Ordinal))
+        {
+            _shuffle = _settings.Get(MusicSettings.Shuffle);
+        }
+    }
+
+    private static double ClampVolume(double volume) => Math.Clamp(volume, 0, 1);
 
     private static HttpClientHandler CreateDefaultHandler()
         => new()
@@ -811,6 +900,9 @@ public sealed class MusicService : IMusicService
             Title = info.Title ?? existing.Title,
             OwnerName = info.OwnerName ?? existing.OwnerName,
             Duration = info.Duration ?? existing.Duration,
+            CoverUri = info.CoverUri ?? existing.CoverUri,
+            OwnerMid = info.OwnerMid ?? existing.OwnerMid,
+            IsAvailable = info.IsAvailable && existing.IsAvailable,
         };
         _playlist[index] = merged;
         return merged;
@@ -1043,7 +1135,9 @@ public sealed class MusicService : IMusicService
             cid,
             GetString(data, "title"),
             owner,
-            duration > 0 ? TimeSpan.FromSeconds(duration) : null);
+            duration > 0 ? TimeSpan.FromSeconds(duration) : null,
+            NormalizeUrl(GetString(data, "pic")),
+            ReadOwnerMid(data));
     }
 
     private async Task<List<AudioCandidate>> GetPlayUrlAsync(
@@ -1189,7 +1283,9 @@ public sealed class MusicService : IMusicService
             bvid,
             NullIfWhiteSpace(view.Title),
             NullIfWhiteSpace(view.Owner),
-            view.Duration);
+            view.Duration,
+            view.CoverUri,
+            view.OwnerMid);
 
         return new MusicStreamInfo(
             track,
@@ -1278,6 +1374,18 @@ public sealed class MusicService : IMusicService
             ? result
             : 0;
 
+    private static long? ReadOwnerMid(JsonElement data)
+    {
+        if (!data.TryGetProperty("owner", out var owner) || owner.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        return owner.TryGetProperty("mid", out var mid) && mid.TryGetInt64(out var value)
+            ? value
+            : null;
+    }
+
     private static string? NullIfWhiteSpace(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
@@ -1316,7 +1424,13 @@ public sealed class MusicService : IMusicService
 
     private sealed record CacheEntry(MusicStreamInfo Info, DateTimeOffset ExpiresAt);
 
-    private sealed record ViewInfo(long Cid, string? Title, string? Owner, TimeSpan? Duration);
+    private sealed record ViewInfo(
+        long Cid,
+        string? Title,
+        string? Owner,
+        TimeSpan? Duration,
+        Uri? CoverUri,
+        long? OwnerMid);
 
     private sealed record AudioCandidate(
         string? BaseUrl,

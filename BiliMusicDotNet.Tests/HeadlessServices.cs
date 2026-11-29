@@ -5,12 +5,14 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using BiliMusicDotNet;
 using BiliMusicDotNet.Abstracts;
+using BiliMusicDotNet.DependencyInjection;
 using BiliMusicDotNet.Desktop.Services;
 using BiliMusicDotNet.Models.Exceptions;
 using BiliMusicDotNet.Models.Login;
 using BiliMusicDotNet.Services;
 using BiliMusicDotNet.Tests.Support;
 using BiliMusicDotNet.ViewModels;
+using BiliMusicDotNet.ViewModels.Navigation;
 using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -35,34 +37,25 @@ internal static class HeadlessServices
     {
         var services = new ServiceCollection();
 
-        // 视图模型都以 ILogger<T> 为构造依赖；测试不需要日志输出，注册空实现即可。
+        // 与生产组合根一致：日志、视图模型、视图与共享服务都来自主注册，再覆盖成本测试替身。
         services.AddLogging();
+        services.AddBiliMusicDotNet();
 
-        services.AddSingleton<ViewLocator>();
+        // 平台替换件：不落盘、不联网、不碰声卡与真实用户目录。
         services.AddSingleton<IMainViewService, StubMainViewService>();
-
-        // 视图模型之间的消息通道；与生产注册保持一致，用进程级默认实现。
-        services.AddSingleton<IMessenger>(WeakReferenceMessenger.Default);
-
-        // 设置页：默认空设置集，视图测试可自行构造带数据的视图模型。
-        services.AddSingleton<ISettingService>(new FakeSettingService());
-        services.AddSingleton<SettingViewModel>();
-
-        // 登录服务的替身：不落盘、不联网、状态恒为未登录。
         services.AddSingleton<IBiliLoginService>(loginService ?? new StubLoginService());
-        services.AddSingleton<ICredentialService, CredentialService>();
-
         services.AddSingleton<IEncryptService, DpapiEncryptService>();
+        services.AddSingleton<ISettingsService>(new FakeSettingsService());
+        services.AddSingleton<IUiDispatcher>(new FakeUiDispatcher());
+        services.AddSingleton<IToastService>(new FakeToastService());
+        services.AddSingleton<ILoginStateService>(new FakeLoginStateService());
+        services.AddSingleton<IFavoriteMembershipService>(new FakeFavoriteMembershipService());
 
-        services.AddSingleton<MainViewModel>();
-        services.AddSingleton<AboutPageViewModel>();
-        services.AddTransient<RecommendationPageViewModel>();
-        services.AddTransient<BiliMusicDotNet.Views.AboutPageView>();
-        services.AddTransient<BiliMusicDotNet.Views.RecommendationPageView>();
-        services.AddTransient<BiliMusicDotNet.Views.QrLoginView>();
-        services.AddTransient<BiliMusicDotNet.Views.SettingView>();
-
-        return services.BuildServiceProvider();
+        // 构建期校验：缺注册要在测试启动时就炸，而不是等到某个用例才暴露。
+        return services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateOnBuild = true,
+        });
     }
 
     /// <summary>把主视图造成一个空窗口，避免测试真的去开平台窗口。</summary>

@@ -41,15 +41,18 @@ public sealed partial class AboutPageViewModel : ViewModelBase
     /// </summary>
     /// <param name="loginService">登录服务：取码、轮询、恢复登录态、登出。</param>
     /// <param name="messenger">视图模型之间的消息通道。</param>
+    /// <param name="settingsPage">设置页；打开设置直接切它的页面栈状态。</param>
     /// <param name="logger">日志器。</param>
     public AboutPageViewModel(
         IBiliLoginService loginService,
         IMessenger messenger,
+        SettingViewModel settingsPage,
         ILogger<AboutPageViewModel>? logger = null)
     {
         _loginService = loginService;
         _messenger = messenger;
         _logger = logger ?? NullLogger<AboutPageViewModel>.Instance;
+        SettingsPage = settingsPage ?? throw new ArgumentNullException(nameof(settingsPage));
 
         HeadPhoto = LoadPlaceholder();
         SubscribeLoginSucceeded();
@@ -57,6 +60,9 @@ public sealed partial class AboutPageViewModel : ViewModelBase
         // 换码要先把当前弹窗收掉再开新的（弹窗管理器同时只允许一个），所以这条消息落在这里。
         _messenger.Register<ReLoginRequestMessage>(this, (_, _) => _ = BeginLogin());
     }
+
+    /// <summary>设置页；由它自己管理页面栈。</summary>
+    public SettingViewModel SettingsPage { get; }
 
     /// <summary>页面上的弹窗管理器；视图里的 <c>SukiDialogHost</c> 绑它。仅用于Windows平台</summary>
     public ISukiDialogManager DialogManagerWindows { get; } = new SukiDialogManager();
@@ -82,12 +88,9 @@ public sealed partial class AboutPageViewModel : ViewModelBase
     /// <summary>已登录时悬停提示的操作。</summary>
     public const string LogoutActionText = "退出登录";
 
-    /// <summary>用户请求打开设置页；由 <see cref="MainViewModel"/> 负责切换导航项。</summary>
-    public event EventHandler? OpenSettingsRequested;
-
-    /// <summary>打开设置页。</summary>
+    /// <summary>打开设置页：直接切设置页自己的页面栈状态。</summary>
     [RelayCommand]
-    private void OpenSettings() => OpenSettingsRequested?.Invoke(this, EventArgs.Empty);
+    private void OpenSettings() => SettingsPage.ToggleCommand.Execute(null);
 
     /// <summary>头像被点击：未登录去登录，已登录弹二次确认后登出。</summary>
     public void OnAvatarPointerPressed()

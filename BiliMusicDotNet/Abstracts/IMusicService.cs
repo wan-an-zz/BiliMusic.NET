@@ -30,6 +30,18 @@ public interface IMusicService : IDisposable
     /// <summary>当前曲目总时长。</summary>
     TimeSpan Duration { get; }
 
+    /// <summary>当前音量，范围 0 到 1。</summary>
+    double Volume { get; }
+
+    /// <summary>当前循环模式。</summary>
+    PlaybackMode Mode { get; }
+
+    /// <summary>是否开启随机播放。</summary>
+    bool IsShuffleEnabled { get; }
+
+    /// <summary>实际播放顺序（随机开启时与 <see cref="Playlist"/> 不同）。</summary>
+    IReadOnlyList<MusicTrack> PlaybackOrder { get; }
+
     /// <summary>播放列表、当前曲目或播放状态变化时触发。</summary>
     event EventHandler<MusicStateChangedEventArgs>? StateChanged;
 
@@ -114,4 +126,44 @@ public interface IMusicService : IDisposable
         IEnumerable<string> bvs,
         PlaylistInsertPosition position,
         CancellationToken cancellationToken = default);
+
+    /// <summary>跳转到指定播放位置。</summary>
+    /// <param name="position">目标位置。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>是否成功；没有当前曲目时返回 <see langword="false"/>。</returns>
+    Task<bool> SeekAsync(TimeSpan position, CancellationToken cancellationToken = default);
+
+    /// <summary>设置音量。</summary>
+    /// <param name="volume">目标音量，范围 0 到 1。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>是否成功。</returns>
+    Task<bool> SetVolumeAsync(double volume, CancellationToken cancellationToken = default);
+
+    /// <summary>设置循环模式。</summary>
+    /// <param name="mode">循环模式。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    Task SetPlaybackModeAsync(PlaybackMode mode, CancellationToken cancellationToken = default);
+
+    /// <summary>开启或关闭随机播放。</summary>
+    /// <param name="enabled">是否开启。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    Task SetShuffleAsync(bool enabled, CancellationToken cancellationToken = default);
+
+    /// <summary>清空播放列表并停止播放。</summary>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>是否成功。</returns>
+    Task<bool> ClearPlaylistAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>把列表中的曲目移动到指定下标。</summary>
+    /// <param name="bvid">目标 BV 号。</param>
+    /// <param name="newIndex">目标下标。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>是否成功。</returns>
+    Task<bool> MoveMusicAsync(string bvid, int newIndex, CancellationToken cancellationToken = default);
+
+    /// <summary>下一首播放：插到当前曲之后，不打断当前播放；已在队列里则把它移到该位置。</summary>
+    /// <param name="bvid">目标 BV 号。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>是否成功。</returns>
+    Task<bool> QueueNextAsync(string bvid, CancellationToken cancellationToken = default);
 }

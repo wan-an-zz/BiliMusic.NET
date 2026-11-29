@@ -120,15 +120,26 @@
 
     <Grid RowDefinitions="*,Auto">
 
-        <!-- 页面内容区：当前选中项的视图，经 Application.DataTemplates 解析 -->
-        <TransitioningContentControl Grid.Row="0"
-                                     x:Name="ContentHost"
-                                     Background="Transparent"
-                                     Content="{Binding SelectedItem.Content, ElementName=Root}">
-            <TransitioningContentControl.PageTransition>
-                <CrossFade Duration="0:0:0.3"/>
-            </TransitioningContentControl.PageTransition>
-        </TransitioningContentControl>
+        <!-- 页面内容区：当前选中项的视图，经 Application.DataTemplates 解析；上方可叠覆盖页。 -->
+        <Grid Grid.Row="0">
+            <TransitioningContentControl x:Name="ContentHost"
+                                         Background="Transparent"
+                                         Content="{Binding SelectedItem.Content, ElementName=Root}">
+                <TransitioningContentControl.PageTransition>
+                    <CrossFade Duration="0:0:0.3"/>
+                </TransitioningContentControl.PageTransition>
+            </TransitioningContentControl>
+
+            <!-- 覆盖层：背景跟随主题。 -->
+            <Border x:Name="OverlaySurface"
+                    IsVisible="{Binding IsOverlayOpen, ElementName=Root}"
+                    Background="{DynamicResource SystemControlBackgroundAltHighBrush}">
+                <ContentControl x:Name="OverlayHost"
+                                Content="{Binding OverlayContent, ElementName=Root}"
+                                HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Stretch" />
+            </Border>
+        </Grid>
 
         <!-- 底部导航栏 -->
         <Grid Grid.Row="1" Height="64" ClipToBounds="False" VerticalAlignment="Bottom">

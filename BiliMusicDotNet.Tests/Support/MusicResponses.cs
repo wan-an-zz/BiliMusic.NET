@@ -32,6 +32,12 @@ public static class MusicResponses
     /// <summary>默认时长（秒）。</summary>
     public const int DurationSeconds = 275;
 
+    /// <summary>默认封面地址（协议相对，用于验证回填时升 https）。</summary>
+    public const string CoverUrl = "//i0.hdslb.com/bfs/archive/demo.jpg";
+
+    /// <summary>默认 UP 主 mid。</summary>
+    public const long OwnerMid = 123456;
+
     /// <summary>最高音质地址。</summary>
     public const string HighUrl = "https://cdn.example/high.m4s";
 
@@ -79,7 +85,8 @@ public static class MusicResponses
                 bvid,
                 cid,
                 title,
-                owner = new { mid = 1, name = owner },
+                pic = CoverUrl,
+                owner = new { mid = OwnerMid, name = owner },
                 duration,
             },
         });

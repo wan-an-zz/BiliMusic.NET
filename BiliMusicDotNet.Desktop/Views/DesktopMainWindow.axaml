@@ -4,6 +4,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="clr-namespace:BiliMusicDotNet.ViewModels;assembly=BiliMusicDotNet"
         xmlns:dc="clr-namespace:BiliMusicDotNet.Desktop.Controls"
+        xmlns:bc="clr-namespace:BiliMusicDotNet.Controls;assembly=BiliMusicDotNet"
         xmlns:sukiUi="clr-namespace:SukiUI;assembly=SukiUI"
         mc:Ignorable="d" d:DesignWidth="1280" d:DesignHeight="800"
         x:Class="BiliMusicDotNet.Desktop.Views.DesktopMainWindow"
@@ -76,7 +77,10 @@
             <dc:DesktopSideNavControl x:Name="SideNav" 
                                       VerticalAlignment="Stretch" 
                                       ItemsResource="{Binding AllViews}"
-                                      SelectedItem="{Binding SelectedNavItem, Mode=TwoWay}"/>
+                                      SelectedItem="{Binding SelectedNavItem, Mode=TwoWay}"
+                                      OverlayContent="{Binding OverlayContent}"
+                                      IsOverlayOpen="{Binding IsOverlayOpen}"
+                                      RepeatedSelectionCommand="{Binding CloseOverlayCommand}"/>
 
             <!-- 自实现标题栏 -->
             <Panel x:Name="TitleBarChrome"
@@ -94,9 +98,9 @@
                             VerticalAlignment="Center"
                             Margin="0,0,6,0"
                             Spacing="2">
-                    <Button Classes="win-btn"
-                            Classes.active="{Binding IsSettingsOpen}"
-                            Command="{Binding ToggleSettingsCommand}"
+                    <Button x:Name="SettingsButton"
+                            Classes="win-btn"
+                            Click="OnSettingsClick"
                             ToolTip.Tip="设置"
                             CornerRadius="5">
                         <PathIcon Data="{StaticResource IconSettings}"
@@ -124,6 +128,12 @@
                     </Button>
                 </StackPanel>
             </Panel>
+
+            <!-- 提示层：根 Grid 最后一个子元素，盖在最上层且不参与命中测试。 -->
+            <bc:ToastHost x:Name="ToastLayer"
+                          HorizontalAlignment="Stretch"
+                          VerticalAlignment="Stretch"
+                          IsHitTestVisible="False" />
         </Grid>
     </Border>
 </Window>

@@ -1,0 +1,149 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:BiliMusicDotNet.ViewModels"
+             xmlns:controls="clr-namespace:BiliMusicDotNet.Controls"
+             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
+             x:DataType="vm:TrackListViewModel"
+             x:Class="BiliMusicDotNet.Controls.TrackListControl"
+             x:Name="Root">
+
+    <UserControl.Styles>
+        <!-- 失效稿件整行置灰。 -->
+        <Style Selector="Grid.track-row.unavailable">
+            <Setter Property="Opacity" Value="0.45"/>
+        </Style>
+        <!-- 当前播放曲目：浅色底 + 左侧竖条。 -->
+        <Style Selector="Grid.track-row.current">
+            <Setter Property="Background" Value="#142E7BFF"/>
+        </Style>
+        <Style Selector="Button.track-action">
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="CornerRadius" Value="6"/>
+        </Style>
+    </UserControl.Styles>
+
+    <Grid RowDefinitions="*,Auto,Auto,Auto">
+
+        <!-- 列表本体：ListBox 自带虚拟化。 -->
+        <ListBox Grid.Row="0"
+                 x:Name="Rows"
+                 ItemsSource="{Binding Items}"
+                 Background="Transparent"
+                 BorderThickness="0"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:TrackRowViewModel">
+                    <Grid Classes="track-row"
+                          Classes.unavailable="{Binding !IsAvailable}"
+                          Classes.current="{Binding IsCurrent}"
+                          ColumnDefinitions="Auto,*,Auto,Auto"
+                          ColumnSpacing="12"
+                          Margin="0,4">
+                        <Border Width="48" Height="48"
+                                CornerRadius="8"
+                                ClipToBounds="True"
+                                Background="#0F000000">
+                            <Image Source="{Binding Cover}"
+                                   Stretch="UniformToFill"
+                                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        </Border>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="{Binding Title}"
+                                       FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis"
+                                       MaxLines="1" />
+                            <TextBlock Text="{Binding OwnerName}"
+                                       Opacity="0.6"
+                                       FontSize="12"
+                                       TextTrimming="CharacterEllipsis"
+                                       MaxLines="1" />
+                        </StackPanel>
+
+                        <TextBlock Grid.Column="2"
+                                   Text="{Binding DurationText}"
+                                   VerticalAlignment="Center"
+                                   Opacity="0.6"
+                                   FontSize="12" />
+
+                        <StackPanel Grid.Column="3"
+                                    Orientation="Horizontal"
+                                    Spacing="6"
+                                    VerticalAlignment="Center">
+                            <Button Classes="track-action"
+                                    Content="播放"
+                                    ToolTip.Tip="播放"
+                                    IsEnabled="{Binding IsAvailable}"
+                                    Command="{Binding $parent[controls:TrackListControl].ViewModel.PlayCommand}"
+                                    CommandParameter="{Binding}" />
+                            <Button Classes="track-action"
+                                    Content="加入队列"
+                                    IsEnabled="{Binding IsAvailable}"
+                                    IsVisible="{Binding $parent[controls:TrackListControl].ViewModel.ShowEnqueue}"
+                                    Command="{Binding $parent[controls:TrackListControl].ViewModel.EnqueueCommand}"
+                                    CommandParameter="{Binding}" />
+                            <Button Classes="track-action"
+                                    Content="下一首"
+                                    IsEnabled="{Binding IsAvailable}"
+                                    IsVisible="{Binding $parent[controls:TrackListControl].ViewModel.ShowPlayNext}"
+                                    Command="{Binding $parent[controls:TrackListControl].ViewModel.PlayNextCommand}"
+                                    CommandParameter="{Binding}" />
+                            <Button Classes="track-action"
+                                    Content="详情"
+                                    IsEnabled="{Binding IsAvailable}"
+                                    IsVisible="{Binding $parent[controls:TrackListControl].ViewModel.ShowDetail}"
+                                    Command="{Binding $parent[controls:TrackListControl].ViewModel.OpenDetailCommand}"
+                                    CommandParameter="{Binding}" />
+                        </StackPanel>
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <!-- 空态：列表为空且无错误时显示。 -->
+        <TextBlock Grid.Row="0"
+                   Text="{Binding EmptyText}"
+                   IsVisible="{Binding IsEmpty}"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   Opacity="0.6" />
+
+        <!-- 加载指示条。 -->
+        <ProgressBar Grid.Row="1"
+                     IsIndeterminate="True"
+                     IsVisible="{Binding IsLoading}"
+                     MinHeight="3"
+                     Margin="0,4" />
+
+        <!-- 错误条：一句文案 + 重试；加载中禁用重试。 -->
+        <Border Grid.Row="2"
+                IsVisible="{Binding HasError}"
+                Background="#14FF5252"
+                CornerRadius="8"
+                Padding="12,8"
+                Margin="0,6">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <TextBlock Text="{Binding ErrorMessage}"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center" />
+                <Button Grid.Column="1"
+                        Content="重试"
+                        Classes="track-action"
+                        IsEnabled="{Binding !IsLoading}"
+                        Command="{Binding RetryCommand}" />
+            </Grid>
+        </Border>
+
+        <!-- 到底提示。 -->
+        <TextBlock Grid.Row="3"
+                   Text="{Binding EndOfListText}"
+                   IsVisible="{Binding ShowEndOfList}"
+                   HorizontalAlignment="Center"
+                   Opacity="0.5"
+                   FontSize="12"
+                   Margin="0,10" />
+    </Grid>
+</UserControl>

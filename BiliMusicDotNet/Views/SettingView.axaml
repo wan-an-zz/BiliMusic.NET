@@ -3,22 +3,21 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:BiliMusicDotNet.ViewModels"
-             xmlns:settings="clr-namespace:BiliMusicDotNet.Models.Settings"
+             xmlns:settingsVm="clr-namespace:BiliMusicDotNet.ViewModels.Settings"
              xmlns:suki="clr-namespace:SukiUI.Controls;assembly=SukiUI"
              xmlns:cheryl="clr-namespace:CherylUI.Controls;assembly=CherylUI"
              xmlns:controls="clr-namespace:BiliMusicDotNet.Controls"
-             xmlns:formFields="clr-namespace:CherylUI.Controls.FormFields;assembly=CherylUI"
-             xmlns:cherylUi="clr-namespace:CherylUI;assembly=CherylUI"
              mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
              x:DataType="vm:SettingViewModel"
              x:Class="BiliMusicDotNet.Views.SettingView">
 
     <UserControl.Resources>
-        <DataTemplate x:Key="DesktopSettingItemTemplate" x:DataType="settings:SettingItem">
+        <!-- 桌面与安卓共用同一套编辑器，只保留分区容器的平台差异。 -->
+        <DataTemplate x:Key="SettingEditorTemplate" x:DataType="settingsVm:SettingEditorViewModel">
             <Border BorderBrush="#1A000000" BorderThickness="0,0,0,1" Padding="0,12">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Margin="0,0,12,0" Spacing="4">
-                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="16"/>
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="16" />
                         <TextBlock Text="{Binding Description}"
                                    IsVisible="{Binding HasDescription}"
                                    Opacity="0.65"
@@ -34,35 +33,43 @@
                     <ComboBox Grid.Column="1"
                               ItemsSource="{Binding OptionTitles}"
                               SelectedItem="{Binding SelectedOptionTitle, Mode=TwoWay}"
-                              IsVisible="{Binding IsSingleChoice}"
+                              IsVisible="{Binding IsChoice}"
                               MinWidth="120"
                               VerticalAlignment="Center" />
+
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                Spacing="10"
+                                IsVisible="{Binding IsSlider}"
+                                VerticalAlignment="Center">
+                        <Slider Minimum="{Binding Minimum}"
+                                Maximum="{Binding Maximum}"
+                                TickFrequency="{Binding Step}"
+                                Value="{Binding DoubleValue, Mode=TwoWay}"
+                                Width="150"
+                                VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding DoubleText}"
+                                   Width="42"
+                                   TextAlignment="Right"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <NumericUpDown Grid.Column="1"
+                                   Minimum="{Binding NumericMinimum}"
+                                   Maximum="{Binding NumericMaximum}"
+                                   Increment="{Binding NumericIncrement}"
+                                   Value="{Binding NumericValue, Mode=TwoWay}"
+                                   IsVisible="{Binding IsNumericInput}"
+                                   MinWidth="140"
+                                   VerticalAlignment="Center" />
+
+                    <TextBox Grid.Column="1"
+                             Text="{Binding TextValue, Mode=TwoWay}"
+                             IsVisible="{Binding IsText}"
+                             MinWidth="140"
+                             VerticalAlignment="Center" />
                 </Grid>
             </Border>
-        </DataTemplate>
-
-        <DataTemplate x:Key="AndroidSettingItemTemplate" x:DataType="settings:SettingItem">
-            <StackPanel>
-                <formFields:FormFieldSwitch Title="{Binding Title}"
-                                            IsChecked="{Binding BoolValue, Mode=TwoWay}"
-                                            IsVisible="{Binding IsToggle}" />
-
-                <formFields:FormFieldPicker Title="{Binding Title}"
-                                            DialogTitle="{Binding Title}"
-                                            DialogSubTitle="{Binding Description}"
-                                            Items="{Binding OptionTitles}"
-                                            SelectedItem="{Binding SelectedOptionTitle, Mode=TwoWay}"
-                                            IsVisible="{Binding IsSingleChoice}" />
-
-                <TextBlock Text="{Binding Description}"
-                           IsVisible="{Binding HasDescription}"
-                           Margin="0,0,0,5"
-                           Opacity="0.6"
-                           TextWrapping="Wrap"
-                           FontSize="12"/>
-
-                <cherylUi:HorizontalSeparator />
-            </StackPanel>
         </DataTemplate>
     </UserControl.Resources>
 
@@ -92,7 +99,7 @@
     <Panel>
         <OnPlatform>
             <On Options="Windows">
-                <Grid RowDefinitions="Auto,*" Margin="24,56,24,20">
+                <Grid x:Name="DesktopContentGrid" RowDefinitions="Auto,*">
                     <Grid Grid.Row="0" ColumnDefinitions="Auto,*">
                         <Button x:Name="DesktopBackButton"
                                 Classes="setting-back"
@@ -115,11 +122,11 @@
                         <StackPanel Spacing="18">
                             <ItemsControl ItemsSource="{Binding Sections}">
                                 <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="settings:SettingSectionGroup">
+                                    <DataTemplate x:DataType="settingsVm:SettingSectionViewModel">
                                         <suki:GlassCard Margin="5, 10">
-                                            <suki:GroupBox Header="{Binding Title}" Margin="0,0,0,10" FontWeight="SemiBold" >
-                                                <ItemsControl ItemsSource="{Binding Items}"
-                                                              ItemTemplate="{StaticResource DesktopSettingItemTemplate}" />
+                                            <suki:GroupBox Header="{Binding Title}" Margin="0,0,0,10" FontWeight="SemiBold">
+                                                <ItemsControl ItemsSource="{Binding Editors}"
+                                                              ItemTemplate="{StaticResource SettingEditorTemplate}" />
                                             </suki:GroupBox>
                                         </suki:GlassCard>
                                     </DataTemplate>
@@ -141,14 +148,14 @@
                                             IsBackVisible="True"
                                             BackCommand="{Binding CloseCommand}"
                                             FontWeight="SemiBold">
-                    <StackPanel Margin="0,20" Spacing="18">
+                    <StackPanel x:Name="AndroidContentPanel" Spacing="18">
                         <ItemsControl ItemsSource="{Binding Sections}">
                             <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="settings:SettingSectionGroup">
+                                <DataTemplate x:DataType="settingsVm:SettingSectionViewModel">
                                     <cheryl:GroupBox Header="{Binding Title}" Margin="0,0,0,16">
                                         <StackPanel Margin="10,2">
-                                            <ItemsControl ItemsSource="{Binding Items}"
-                                                          ItemTemplate="{StaticResource AndroidSettingItemTemplate}" />
+                                            <ItemsControl ItemsSource="{Binding Editors}"
+                                                          ItemTemplate="{StaticResource SettingEditorTemplate}" />
                                         </StackPanel>
                                     </cheryl:GroupBox>
                                 </DataTemplate>

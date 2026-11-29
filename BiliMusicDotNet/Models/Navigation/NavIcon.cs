@@ -31,6 +31,51 @@ public static class NavIcon
     /// <summary> 推荐图标资源键 </summary>
     public const string Recommendation = "IconRecommendation";
 
+    /// <summary>收藏夹图标资源键。</summary>
+    public const string Favorite = "IconFavorite";
+
+    /// <summary>播放图标资源键。</summary>
+    public const string Play = "IconPlay";
+
+    /// <summary>暂停图标资源键。</summary>
+    public const string Pause = "IconPause";
+
+    /// <summary>上一首图标资源键。</summary>
+    public const string Previous = "IconPrevious";
+
+    /// <summary>下一首图标资源键。</summary>
+    public const string Next = "IconNext";
+
+    /// <summary>队列图标资源键。</summary>
+    public const string Queue = "IconQueue";
+
+    /// <summary>展开图标资源键。</summary>
+    public const string Expand = "IconExpand";
+
+    /// <summary>随机播放图标资源键。</summary>
+    public const string Shuffle = "IconShuffle";
+
+    /// <summary>列表循环图标资源键。</summary>
+    public const string Repeat = "IconRepeat";
+
+    /// <summary>单曲循环图标资源键。</summary>
+    public const string RepeatOne = "IconRepeatOne";
+
+    /// <summary>音量图标资源键。</summary>
+    public const string Volume = "IconVolume";
+
+    /// <summary>歌词图标资源键。</summary>
+    public const string Lyrics = "IconLyrics";
+
+    /// <summary>加号图标资源键。</summary>
+    public const string Add = "IconAdd";
+
+    /// <summary>删除图标资源键。</summary>
+    public const string Delete = "IconDelete";
+
+    /// <summary>刷新图标资源键。</summary>
+    public const string Refresh = "IconRefresh";
+
     /// <summary>
     /// 按资源键取导航图标。
     /// </summary>

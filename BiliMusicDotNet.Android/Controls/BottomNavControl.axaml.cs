@@ -53,9 +53,22 @@ public partial class BottomNavControl : UserControl
             (o, value) => o.SelectedItem = value,
             defaultBindingMode: BindingMode.TwoWay);
 
+    /// <summary>覆盖层当前显示的页面；由外壳绑定。</summary>
+    public static readonly StyledProperty<object?> OverlayContentProperty =
+        AvaloniaProperty.Register<BottomNavControl, object?>(nameof(OverlayContent));
+
+    /// <summary>覆盖层是否打开；打开时压掉标签高亮。</summary>
+    public static readonly StyledProperty<bool> IsOverlayOpenProperty =
+        AvaloniaProperty.Register<BottomNavControl, bool>(nameof(IsOverlayOpen));
+
+    /// <summary>"同项再点击"时执行的命令；由外壳绑到关闭覆盖层。</summary>
+    public static readonly StyledProperty<ICommand?> RepeatedSelectionCommandProperty =
+        AvaloniaProperty.Register<BottomNavControl, ICommand?>(nameof(RepeatedSelectionCommand));
+
     private NavItem? _selectedItem;
     private NavItem? _pendingSelectedItem;
     private bool _hasExternalSelection;
+    private bool _isOverlayOpen;
 
     public BottomNavControl()
     {
@@ -103,6 +116,27 @@ public partial class BottomNavControl : UserControl
         set => SetSelectedItem(value);
     }
 
+    /// <summary>覆盖层当前显示的页面。</summary>
+    public object? OverlayContent
+    {
+        get => GetValue(OverlayContentProperty);
+        set => SetValue(OverlayContentProperty, value);
+    }
+
+    /// <summary>覆盖层是否打开。</summary>
+    public bool IsOverlayOpen
+    {
+        get => GetValue(IsOverlayOpenProperty);
+        set => SetValue(IsOverlayOpenProperty, value);
+    }
+
+    /// <summary>"同项再点击"时执行的命令。</summary>
+    public ICommand? RepeatedSelectionCommand
+    {
+        get => GetValue(RepeatedSelectionCommandProperty);
+        set => SetValue(RepeatedSelectionCommandProperty, value);
+    }
+
     /// <summary>模板内点击标签时调用的命令，参数为该导航项本身。</summary>
     public ICommand SelectItemCommand { get; }
 
@@ -111,6 +145,15 @@ public partial class BottomNavControl : UserControl
     {
         if (item is null)
             return;
+
+        // 覆盖页打开时点当前项 = 关闭覆盖页；此时不改写选中项。
+        if (NavSelectionPolicy.ShouldRaiseRepeated(SelectedItem, item))
+        {
+            if (RepeatedSelectionCommand is { } command && command.CanExecute(null))
+                command.Execute(null);
+
+            return;
+        }
 
         var index = IndexOf(item);
         if (index < 0)
@@ -128,6 +171,10 @@ public partial class BottomNavControl : UserControl
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+
+        // 先记值：构造期后面会早退，但覆盖层状态必须捕获。
+        if (change.Property == IsOverlayOpenProperty)
+            _isOverlayOpen = change.NewValue is true;
 
         if (change.Property == ItemsResourceProperty)
         {
@@ -148,6 +195,10 @@ public partial class BottomNavControl : UserControl
             }
 
             CommitSelectedItem();
+            UpdateSelection();
+        }
+        else if (change.Property == IsOverlayOpenProperty)
+        {
             UpdateSelection();
         }
     }
@@ -306,7 +357,7 @@ public partial class BottomNavControl : UserControl
     {
         var items = FlattenItems();
 
-        if (_hasExternalSelection)
+        if (_hasExternalSelection || _isOverlayOpen)
         {
             foreach (var item in items)
                 item.IsSelected = false;

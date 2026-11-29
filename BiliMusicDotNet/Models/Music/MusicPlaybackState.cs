@@ -12,6 +12,9 @@ public enum MusicPlaybackState
     /// <summary>正在播放。</summary>
     Playing,
 
+    /// <summary>正在缓冲：内部状态为播放中、引擎报告流暂停等待数据。</summary>
+    Buffering,
+
     /// <summary>已暂停，保留当前流与播放位置。</summary>
     Paused,
 

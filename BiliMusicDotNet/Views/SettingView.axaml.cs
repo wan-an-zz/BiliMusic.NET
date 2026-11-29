@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Controls;
+using BiliMusicDotNet.Models.Layout;
 
 namespace BiliMusicDotNet.Views;
 
@@ -7,5 +9,16 @@ public partial class SettingView : UserControl
     public SettingView()
     {
         InitializeComponent();
+
+        // 覆盖页底部给常驻控制岛留白：尺寸只从 LayoutMetrics 取，不写死像素。
+        if (this.FindControl<Grid>("DesktopContentGrid") is { } desktop)
+        {
+            desktop.Margin = new Thickness(24, 56, 24, LayoutMetrics.OverlayBottomInset);
+        }
+
+        if (this.FindControl<StackPanel>("AndroidContentPanel") is { } android)
+        {
+            android.Margin = new Thickness(0, 20, 0, LayoutMetrics.OverlayBottomInset);
+        }
     }
 }

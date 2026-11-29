@@ -1,9 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Linq;
 using BiliMusicDotNet.Abstracts;
-using BiliMusicDotNet.Models.Settings;
+using BiliMusicDotNet.Models.Navigation;
+using BiliMusicDotNet.ViewModels.Settings;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -11,31 +12,39 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace BiliMusicDotNet.ViewModels;
 
 /// <summary>
-/// 设置页：把服务装载好的分区直接交给视图，并把设置项的值变化转交服务保存。
+/// 设置页：按功能模块声明的分区与定义生成编辑项，并由自己管理页面栈的压栈 / 出栈。
 /// </summary>
-public sealed partial class SettingViewModel : ViewModelBase
+public sealed partial class SettingViewModel : ViewModelBase, IDisposable
 {
-    private readonly ISettingService _settingService;
+    private readonly IPageNavigator _navigator;
     private readonly ILogger<SettingViewModel> _logger;
-    private bool _isProcessingChange;
 
-    /// <summary>
-    /// 由容器创建。
-    /// </summary>
-    /// <param name="settingService">设置读取与保存入口。</param>
+    /// <summary>由容器创建。</summary>
+    /// <param name="settings">设置读写入口。</param>
+    /// <param name="navigator">页面栈。</param>
     /// <param name="logger">日志器。</param>
-    public SettingViewModel(ISettingService settingService, ILogger<SettingViewModel>? logger = null)
+    public SettingViewModel(
+        ISettingsService settings,
+        IPageNavigator navigator,
+        ILogger<SettingViewModel>? logger = null)
     {
-        _settingService = settingService ?? throw new ArgumentNullException(nameof(settingService));
+        ArgumentNullException.ThrowIfNull(settings);
+        _navigator = navigator ?? throw new ArgumentNullException(nameof(navigator));
         _logger = logger ?? NullLogger<SettingViewModel>.Instance;
-        Sections = settingService.GetAllSettings();
 
-        foreach (var item in Sections.SelectMany(group => group.Items))
-            item.PropertyChanged += OnSettingItemPropertyChanged;
+        Sections = settings.Sections
+            .Select(snapshot => new SettingSectionViewModel(
+                snapshot.Section.Title,
+                snapshot.Definitions
+                    .Select(definition => SettingEditorViewModel.Create(definition, settings))
+                    .ToArray()))
+            .ToArray();
+
+        _navigator.Navigated += OnNavigated;
     }
 
-    /// <summary>按分区打包好的设置项；运行期不增删。</summary>
-    public IReadOnlyList<SettingSectionGroup> Sections { get; }
+    /// <summary>按分区打包好的编辑项；运行期不增删。</summary>
+    public IReadOnlyList<SettingSectionViewModel> Sections { get; }
 
     /// <summary>是否有可显示的设置项。</summary>
     public bool HasSettings => Sections.Count > 0;
@@ -43,30 +52,45 @@ public sealed partial class SettingViewModel : ViewModelBase
     /// <summary>是否显示空态提示。</summary>
     public bool IsEmpty => !HasSettings;
 
-    /// <summary>用户请求关闭设置页；由主视图模型负责切回上一页。</summary>
-    public event EventHandler? CloseSettingViewRequested;
+    /// <summary>设置页是否处于打开状态；由页面栈通知维护。</summary>
+    [ObservableProperty]
+    private bool _isOpen;
 
-    /// <summary>请求关闭设置页。</summary>
+    /// <summary>打开或关闭设置页。</summary>
     [RelayCommand]
-    private void Close() => CloseSettingViewRequested?.Invoke(this, EventArgs.Empty);
-
-    private void OnSettingItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    private void Toggle()
     {
-        if (_isProcessingChange || e.PropertyName != nameof(SettingItem.Value) || sender is not SettingItem item)
-            return;
-
-        _isProcessingChange = true;
-        try
+        if (IsOpen)
         {
-            _settingService.ChangeSettings(item);
+            _navigator.Pop();
         }
-        catch (Exception ex)
+        else
         {
-            _logger.LogError(ex, "设置项保存失败：{Name}", item.Name);
-        }
-        finally
-        {
-            _isProcessingChange = false;
+            _navigator.Push(this);
         }
     }
+
+    /// <summary>关闭设置页。</summary>
+    [RelayCommand]
+    private void Close()
+    {
+        if (IsOpen)
+        {
+            _navigator.Pop();
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _navigator.Navigated -= OnNavigated;
+
+        foreach (var editor in Sections.SelectMany(section => section.Editors))
+        {
+            editor.Dispose();
+        }
+    }
+
+    private void OnNavigated(object? sender, PageNavigatedEventArgs e)
+        => IsOpen = e.Current is SettingViewModel;
 }

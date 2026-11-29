@@ -1,12 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading.Tasks;
 using BiliMusicDotNet.Abstracts;
 using BiliMusicDotNet.Models.Navigation;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace BiliMusicDotNet.ViewModels;
 
@@ -14,108 +15,76 @@ public partial class MainViewModel : ViewModelBase
 {
     private readonly ILogger<MainViewModel> _logger;
     private readonly IBiliLoginService _loginService;
-    private readonly RecommendationPageViewModel _recommendationPageViewModel;
-    private readonly AboutPageViewModel _aboutPageViewModel;
-    private readonly SettingViewModel _settings;
-    private NavItem? _previousNavItem;
+    private readonly IPageNavigator _pageNavigator;
+    private readonly INavigationService _navigation;
 
-    public ObservableCollection<NavItem> AllViews { get; set; } = [];
-
-    /// <summary>设置页的虚拟导航项；不在 <see cref="AllViews"/> 中，不显示在导航栏。</summary>
-    public NavItem SettingsNavItem { get; }
-
-    /// <summary>设置页视图模型。</summary>
-    public SettingViewModel Settings => _settings;
-
-    /// <summary>设置页是否打开。</summary>
-    [ObservableProperty]
-    private bool _isSettingsOpen;
+    public ObservableCollection<NavItem> AllViews { get; } = [];
 
     /// <summary>当前导航项；由导航控件双向绑定。</summary>
     [ObservableProperty]
     private NavItem? _selectedNavItem;
 
+    /// <summary>覆盖层当前显示的页面；由页面栈通知维护。</summary>
+    [ObservableProperty]
+    private ViewModelBase? _overlayContent;
+
+    /// <summary>覆盖层是否打开；由页面栈通知维护。</summary>
+    [ObservableProperty]
+    private bool _isOverlayOpen;
+
     /// <summary>
-    /// 由容器创建：日志器与登录服务由依赖注入提供。
+    /// 由容器创建：日志器、登录服务、页面栈、导航服务与功能入口都由依赖注入提供。
     /// </summary>
-    public MainViewModel(ILogger<MainViewModel> logger,
+    public MainViewModel(
+        ILogger<MainViewModel> logger,
         IBiliLoginService loginService,
-        RecommendationPageViewModel recommendationPageViewModel,
-        AboutPageViewModel aboutPageViewModel,
-        SettingViewModel settings)
+        IPageNavigator pageNavigator,
+        INavigationService navigation,
+        IEnumerable<IFeatureNavEntry> navEntries)
     {
         _logger = logger;
         _loginService = loginService;
-        _recommendationPageViewModel = recommendationPageViewModel;
-        _aboutPageViewModel = aboutPageViewModel;
-        _settings = settings;
+        _pageNavigator = pageNavigator;
+        _navigation = navigation;
 
-        LoadAllViews();
+        _pageNavigator.Navigated += OnPageNavigated;
+        _navigation.Requested += OnNavigationRequested;
 
-        SettingsNavItem = new NavItem
+        foreach (var entry in navEntries.OrderBy(entry => entry.Order))
         {
-            Label = "设置",
-            Icon = NavIcon.Resolve(NavIcon.Settings),
-            Group = NavGroup.A,
-            Content = _settings,
-        };
-
-        _aboutPageViewModel.OpenSettingsRequested += (_, _) => OpenSettings();
-        _settings.CloseSettingViewRequested += (_, _) => CloseSettings();
+            var item = entry.CreateNavItem();
+            AllViews.Add(item);
+            _navigation.Register(entry.RouteKey, item);
+        }
 
         _ = RestoreSessionAsync();
 
         _logger.LogInformation("主视图模型已创建");
     }
 
-    /// <summary>打开设置页，并记住打开前的导航项。</summary>
-    public void OpenSettings()
-    {
-        if (IsSettingsOpen)
-            return;
-
-        _previousNavItem = SelectedNavItem;
-        IsSettingsOpen = true;
-        SelectedNavItem = SettingsNavItem;
-        _logger.LogInformation("设置页已打开");
-    }
-
-    /// <summary>关闭设置页，回到打开前的那一页；没有记录时交给导航控件回退首项。</summary>
-    public void CloseSettings()
-    {
-        if (!IsSettingsOpen)
-            return;
-
-        IsSettingsOpen = false;
-        SelectedNavItem = _previousNavItem;
-        _previousNavItem = null;
-        _logger.LogInformation("设置页已关闭");
-    }
-
-    /// <summary>桌面标题栏齿轮：按当前状态打开或关闭设置页。</summary>
+    /// <summary>关闭覆盖层；导航控件"同项再点击"绑这个命令。</summary>
     [RelayCommand]
-    private void ToggleSettings()
-    {
-        if (IsSettingsOpen)
-            CloseSettings();
-        else
-            OpenSettings();
-    }
+    private void CloseOverlay() => _pageNavigator.Reset();
 
     partial void OnSelectedNavItemChanged(NavItem? value)
     {
-        if (value is not null && ReferenceEquals(value, SettingsNavItem))
+        // 用户点了导航项：覆盖页一律让位。
+        if (value is not null)
         {
-            IsSettingsOpen = true;
-            return;
+            _pageNavigator.Reset();
         }
+    }
 
-        if (IsSettingsOpen)
-        {
-            IsSettingsOpen = false;
-            _previousNavItem = null;
-            _logger.LogInformation("设置页已关闭");
-        }
+    private void OnPageNavigated(object? sender, PageNavigatedEventArgs e)
+    {
+        OverlayContent = e.Current;
+        IsOverlayOpen = e.Current is not null;
+    }
+
+    private void OnNavigationRequested(object? sender, NavItem item)
+    {
+        _pageNavigator.Reset();
+        SelectedNavItem = item;
     }
 
     /// <summary>
@@ -138,32 +107,5 @@ public partial class MainViewModel : ViewModelBase
         {
             _logger.LogWarning(ex, "恢复登录态失败，本次按未登录启动");
         }
-    }
-
-    /// <summary>
-    /// 加载所有的 View
-    /// </summary>
-    private void LoadAllViews()
-    {
-        AllViews =
-        [
-            // Recommendation
-            new NavItem()
-            {
-                Label = "推荐",
-                Icon = NavIcon.Resolve(NavIcon.Recommendation),
-                Group = NavGroup.B,
-                Content = _recommendationPageViewModel
-            },
-            
-            // About
-            new NavItem()
-            {
-                Label = "关于",
-                Icon = NavIcon.Resolve(NavIcon.About),
-                Group = NavGroup.A,
-                Content = _aboutPageViewModel
-            }
-        ];
     }
 }

@@ -84,6 +84,8 @@ public partial class DesktopSideNavControl : UserControl
     private NavItem? _pendingSelectedItem;
     private bool _hasExternalSelection;
     private bool _isOverlayOpen;
+    private bool _isHandlingIndexChange;
+    private bool _suppressIndexAnimation;
     private CancellationTokenSource? _animationCts;
     private double _lastHeight;
 
@@ -194,6 +196,10 @@ public partial class DesktopSideNavControl : UserControl
 
         _hasExternalSelection = false;
         _pendingSelectedItem = null;
+
+        // 用户点击一律走正常动画；覆盖页场景由 leavingOverlay 单独判定。
+        _suppressIndexAnimation = false;
+
         var previousIndex = SelectedIndex;
         SelectedIndex = index;
 
@@ -232,8 +238,28 @@ public partial class DesktopSideNavControl : UserControl
             var oldIndex = change.OldValue is int old ? old : 0;
             var newIndex = change.NewValue is int current ? current : 0;
 
-            // 内容切换不等动画：点击瞬间即提交选中项，右侧立刻渲染新视图。
-            CommitSelectedItem();
+            // 覆盖页里换导航项：外壳会在下面这一步同步关掉覆盖页；
+            // 指示器此时本来就被藏着，应当直接出现在目标图标下，不做滑动或淡入淡出。
+            var leavingOverlay = _isOverlayOpen;
+            var placeImmediately = leavingOverlay || _suppressIndexAnimation;
+            _suppressIndexAnimation = false;
+
+            _isHandlingIndexChange = true;
+            try
+            {
+                // 内容切换不等动画：点击瞬间即提交选中项，右侧立刻渲染新视图。
+                CommitSelectedItem();
+            }
+            finally
+            {
+                _isHandlingIndexChange = false;
+            }
+
+            if (placeImmediately)
+            {
+                PlaceIndicatorImmediately(newIndex);
+                return;
+            }
 
             // 只有指示器位置与图标外观走动画：先移到目标图标，到位后再给图标上色。
             if (oldIndex != newIndex && _indicatorOffsets.Count > 0)
@@ -268,12 +294,18 @@ public partial class DesktopSideNavControl : UserControl
             if (_isOverlayOpen)
             {
                 _animationCts?.Cancel();
+                _suppressIndexAnimation = false;
                 UpdateSelection();
                 HideIndicator();
             }
-            else
+            else if (!_isHandlingIndexChange)
             {
+                // 若覆盖页是被导航项切换关掉的，定位交给 SelectedIndex 分支统一落位，避免重复定位产生滑动。
                 ResetIndicatorToSelection();
+
+                // 选中项也可能由外壳（例如 NavigateTo）改成别的导航项：
+                // 这种情况下一次索引变化同样直接落位，避免指示器从旧项滑过去。
+                _suppressIndexAnimation = true;
             }
         }
     }
@@ -518,6 +550,47 @@ public partial class DesktopSideNavControl : UserControl
     {
         if (item is not null)
             item.IsSelected = false;
+    }
+
+    /// <summary>
+    /// 立即把指示器放到目标项下，不走 Margin 过渡。
+    /// </summary>
+    /// <remarks>
+    /// 仅用于"覆盖页打开时切到另一个导航项"：此时指示器原本是藏着的，
+    /// 走过渡会看到它从旧项滑向新项（或淡入到错误位置）。
+    /// </remarks>
+    private void PlaceIndicatorImmediately(int index)
+    {
+        _animationCts?.Cancel();
+
+        if (!_indicatorOffsets.ContainsKey(index))
+            CalculateIndicatorPositions();
+
+        if (Indicator is null)
+            return;
+
+        // 位置与显隐都瞬时完成：临时摘掉过渡，避免看到滑动或淡入。
+        var transitions = Indicator.Transitions;
+        Indicator.Transitions = null;
+        try
+        {
+            if (_indicatorOffsets.TryGetValue(index, out var offset))
+            {
+                Indicator.Opacity = 1;
+                Indicator.Margin = new Thickness(0, offset, 0, 0);
+            }
+            else
+            {
+                Indicator.Opacity = 0;
+            }
+        }
+        finally
+        {
+            Indicator.Transitions = transitions;
+        }
+
+        Indicator.InvalidateArrange();
+        UpdateSelection();
     }
 
     /// <summary>集合变动后重新定位指示器：清掉旧缓存并立即落位。</summary>

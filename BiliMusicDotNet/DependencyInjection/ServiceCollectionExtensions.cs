@@ -44,6 +44,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IBiliLoginService, BiliLoginService>();
         services.AddSingleton<ISettingService, SettingService>();
         services.AddSingleton<IMusicService, MusicService>();
+        services.AddSingleton<IPlaybackClock, PlaybackClock>();
 
         return services;
     }

@@ -58,6 +58,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ILocalStorage, LocalStorage>();
         services.AddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
         services.AddSingleton<ICoverImageService, CoverImageService>();
+        services.AddSingleton<IFavoriteMembershipService, AlwaysFalseFavoriteMembershipService>();
 
         // 提示：桌面用 SukiUI 的 Toast，安卓用 CherylUI 自绘宿主。
 #if ANDROID

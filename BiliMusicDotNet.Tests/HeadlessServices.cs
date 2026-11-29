@@ -11,6 +11,7 @@ using BiliMusicDotNet.Models.Login;
 using BiliMusicDotNet.Services;
 using BiliMusicDotNet.Tests.Support;
 using BiliMusicDotNet.ViewModels;
+using BiliMusicDotNet.ViewModels.Navigation;
 using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -61,7 +62,9 @@ internal static class HeadlessServices
 
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<AboutPageViewModel>();
-        services.AddTransient<RecommendationPageViewModel>();
+        services.AddSingleton<RecommendationPageViewModel>();
+        services.AddSingleton<IFeatureNavEntry, RecommendationNavEntry>();
+        services.AddSingleton<IFeatureNavEntry, AboutNavEntry>();
         services.AddTransient<BiliMusicDotNet.Views.AboutPageView>();
         services.AddTransient<BiliMusicDotNet.Views.RecommendationPageView>();
         services.AddTransient<BiliMusicDotNet.Views.QrLoginView>();

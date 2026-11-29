@@ -2,6 +2,7 @@ using Avalonia.Headless.XUnit;
 using BiliMusicDotNet.Services;
 using BiliMusicDotNet.Tests.Support;
 using BiliMusicDotNet.ViewModels;
+using BiliMusicDotNet.ViewModels.Navigation;
 using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -105,7 +106,9 @@ public sealed class PageOverlayTests
             login,
             navigator,
             navigation,
-            recommendation,
-            about);
+            [
+                new RecommendationNavEntry(recommendation),
+                new AboutNavEntry(about),
+            ]);
     }
 }

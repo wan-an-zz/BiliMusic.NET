@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading.Tasks;
 using BiliMusicDotNet.Abstracts;
 using BiliMusicDotNet.Models.Navigation;
@@ -13,12 +15,10 @@ public partial class MainViewModel : ViewModelBase
 {
     private readonly ILogger<MainViewModel> _logger;
     private readonly IBiliLoginService _loginService;
-    private readonly RecommendationPageViewModel _recommendationPageViewModel;
-    private readonly AboutPageViewModel _aboutPageViewModel;
     private readonly IPageNavigator _pageNavigator;
     private readonly INavigationService _navigation;
 
-    public ObservableCollection<NavItem> AllViews { get; set; } = [];
+    public ObservableCollection<NavItem> AllViews { get; } = [];
 
     /// <summary>当前导航项；由导航控件双向绑定。</summary>
     [ObservableProperty]
@@ -33,27 +33,29 @@ public partial class MainViewModel : ViewModelBase
     private bool _isOverlayOpen;
 
     /// <summary>
-    /// 由容器创建：日志器、登录服务、页面栈与导航服务由依赖注入提供。
+    /// 由容器创建：日志器、登录服务、页面栈、导航服务与功能入口都由依赖注入提供。
     /// </summary>
     public MainViewModel(
         ILogger<MainViewModel> logger,
         IBiliLoginService loginService,
         IPageNavigator pageNavigator,
         INavigationService navigation,
-        RecommendationPageViewModel recommendationPageViewModel,
-        AboutPageViewModel aboutPageViewModel)
+        IEnumerable<IFeatureNavEntry> navEntries)
     {
         _logger = logger;
         _loginService = loginService;
         _pageNavigator = pageNavigator;
         _navigation = navigation;
-        _recommendationPageViewModel = recommendationPageViewModel;
-        _aboutPageViewModel = aboutPageViewModel;
 
         _pageNavigator.Navigated += OnPageNavigated;
         _navigation.Requested += OnNavigationRequested;
 
-        LoadAllViews();
+        foreach (var entry in navEntries.OrderBy(entry => entry.Order))
+        {
+            var item = entry.CreateNavItem();
+            AllViews.Add(item);
+            _navigation.Register(entry.RouteKey, item);
+        }
 
         _ = RestoreSessionAsync();
 
@@ -105,32 +107,5 @@ public partial class MainViewModel : ViewModelBase
         {
             _logger.LogWarning(ex, "恢复登录态失败，本次按未登录启动");
         }
-    }
-
-    /// <summary>
-    /// 加载所有的 View
-    /// </summary>
-    private void LoadAllViews()
-    {
-        AllViews =
-        [
-            // Recommendation
-            new NavItem()
-            {
-                Label = "推荐",
-                Icon = NavIcon.Resolve(NavIcon.Recommendation),
-                Group = NavGroup.B,
-                Content = _recommendationPageViewModel
-            },
-
-            // About
-            new NavItem()
-            {
-                Label = "关于",
-                Icon = NavIcon.Resolve(NavIcon.About),
-                Group = NavGroup.A,
-                Content = _aboutPageViewModel
-            }
-        ];
     }
 }

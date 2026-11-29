@@ -5,6 +5,7 @@ using BiliMusicDotNet.Logging;
 using BiliMusicDotNet.Services;
 using BiliMusicDotNet.Services.Settings;
 using BiliMusicDotNet.ViewModels;
+using BiliMusicDotNet.ViewModels.Navigation;
 using BiliMusicDotNet.Views;
 using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,7 +32,11 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<SettingViewModel>();
         services.AddSingleton<AboutPageViewModel>();
-        services.AddTransient<RecommendationPageViewModel>();
+        services.AddSingleton<RecommendationPageViewModel>();
+
+        // 功能入口：内置的推荐与关于，与功能模块注册的入口同一类型。
+        services.AddSingleton<IFeatureNavEntry, RecommendationNavEntry>();
+        services.AddSingleton<IFeatureNavEntry, AboutNavEntry>();
 
         // Views
         services.AddTransient<MainView>();

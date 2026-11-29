@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Android.App;
 using Android.Content.PM;
@@ -35,4 +36,12 @@ public class MainActivity : AvaloniaMainActivity
         base.OnBackPressed();
     }
 #pragma warning restore CA1422
+
+    /// <summary>退出时先释放播放服务，再释放容器，让单例的 Dispose/Flush 执行。</summary>
+    protected override void OnDestroy()
+    {
+        BiliMusicDotNet.App.Services?.GetService<IMusicService>()?.Dispose();
+        (BiliMusicDotNet.App.Services as IDisposable)?.Dispose();
+        base.OnDestroy();
+    }
 }

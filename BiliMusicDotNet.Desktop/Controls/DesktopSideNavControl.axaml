@@ -152,10 +152,10 @@
                 </TransitioningContentControl>
             </Border>
 
-            <!-- 覆盖层：压在内容卡片之上，只显示当前覆盖页；背景跟随主题。 -->
+            <!-- 覆盖层：压在内容卡片之上，只显示当前覆盖页；底色必须完全不透明。 -->
             <Border x:Name="OverlayCard"
                     IsVisible="{Binding IsOverlayOpen, ElementName=Root}"
-                    Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+                    Background="{DynamicResource OverlaySurfaceBrush}"
                     CornerRadius="14"
                     ClipToBounds="True">
                 <ContentControl x:Name="OverlayHost"

@@ -31,6 +31,10 @@
              字体集合在 AppBuilderFontExtensions 里注册，Inter 与 $Default 只作缺字兜底。 -->
         <FontFamily x:Key="DefaultFontFamily">fonts:HarmonyOsSans#HarmonyOS Sans SC, fonts:Inter#Inter, $Default</FontFamily>
         <FontFamily x:Key="ContentControlThemeFontFamily">fonts:HarmonyOsSans#HarmonyOS Sans SC, fonts:Inter#Inter, $Default</FontFamily>
+
+        <!-- 覆盖页底色：必须完全不透明，否则会透出底下那一页。
+             与外壳内容卡片同色（白）；将来支持深色主题时只改这一处。 -->
+        <SolidColorBrush x:Key="OverlaySurfaceBrush" Color="#FFFFFFFF"/>
     </ResourceDictionary>
     </Application.Resources>
 </Application>

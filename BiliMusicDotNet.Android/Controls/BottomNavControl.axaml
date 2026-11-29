@@ -130,10 +130,10 @@
                 </TransitioningContentControl.PageTransition>
             </TransitioningContentControl>
 
-            <!-- 覆盖层：背景跟随主题。 -->
+            <!-- 覆盖层：底色必须完全不透明，否则会透出底下那一页。 -->
             <Border x:Name="OverlaySurface"
                     IsVisible="{Binding IsOverlayOpen, ElementName=Root}"
-                    Background="{DynamicResource SystemControlBackgroundAltHighBrush}">
+                    Background="{DynamicResource OverlaySurfaceBrush}">
                 <ContentControl x:Name="OverlayHost"
                                 Content="{Binding OverlayContent, ElementName=Root}"
                                 HorizontalContentAlignment="Stretch"

@@ -259,6 +259,12 @@ public partial class DesktopSideNavControl : UserControl
         }
         else if (change.Property == IsOverlayOpenProperty)
         {
+            // 覆盖页打开时连底下那张内容卡片一起隐掉：即使主题把底色换成半透明，也不会透出原页面。
+            if (ContentCard is not null)
+            {
+                ContentCard.IsVisible = !_isOverlayOpen;
+            }
+
             if (_isOverlayOpen)
             {
                 _animationCts?.Cancel();

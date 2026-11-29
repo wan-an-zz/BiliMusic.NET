@@ -199,6 +199,12 @@ public partial class BottomNavControl : UserControl
         }
         else if (change.Property == IsOverlayOpenProperty)
         {
+            // 覆盖页打开时把底下的内容区一起隐掉，确保不会透出原页面。
+            if (ContentHost is not null)
+            {
+                ContentHost.IsVisible = !_isOverlayOpen;
+            }
+
             UpdateSelection();
         }
     }

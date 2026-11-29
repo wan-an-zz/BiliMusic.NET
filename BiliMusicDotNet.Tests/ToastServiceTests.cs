@@ -49,6 +49,19 @@ public sealed class ToastServiceTests
     }
 
     [Fact]
+    public void 安卓Toast也经Post转投()
+    {
+        var ui = new FakeUiDispatcher();
+        var service = new CherylToastService(ui);
+
+        service.Show("你好", ToastKind.Info);
+
+        // 未绑定宿主时只排队不执行；执行排队动作也不应抛异常。
+        Assert.Single(ui.Posted);
+        Assert.Null(Record.Exception(ui.RunAll));
+    }
+
+    [Fact]
     public void Manager异常不冒泡到业务()
     {
         var ui = new FakeUiDispatcher();

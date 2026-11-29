@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
+using BiliMusicDotNet.Abstracts;
 using BiliMusicDotNet.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -33,11 +34,13 @@ internal static class MusicTestKit
     /// <param name="responder">HTTP 响应器；默认按 view/playurl 路径返回固定响应。</param>
     /// <param name="cacheTtl">地址缓存时长。</param>
     /// <param name="credentials">凭据服务。</param>
+    /// <param name="settings">设置服务；不传时按"未注入"处理。</param>
     /// <returns>测试宿主。</returns>
     public static MusicTestHost Create(
         Func<string, HttpResponseMessage>? responder = null,
         TimeSpan? cacheTtl = null,
-        FakeCredentialStore? credentials = null)
+        FakeCredentialStore? credentials = null,
+        ISettingsService? settings = null)
     {
         var audio = new FakeAudioEngine();
         var handler = new FakeBiliHandler(responder ?? MusicResponses.Router());
@@ -46,7 +49,8 @@ internal static class MusicTestKit
             audio,
             credentials ?? new FakeCredentialStore(),
             NullLogger<MusicService>.Instance,
-            cacheTtl ?? TimeSpan.FromMinutes(5));
+            cacheTtl ?? TimeSpan.FromMinutes(5),
+            settings);
         return new MusicTestHost(service, audio, handler);
     }
 

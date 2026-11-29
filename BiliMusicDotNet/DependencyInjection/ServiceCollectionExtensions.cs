@@ -76,6 +76,12 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IToastService>(sp => sp.GetRequiredService<SukiToastService>());
 #endif
 
+        // 四个功能模块各自注册；契约批次只提供空骨架。
+        services.AddPlaybackUi();
+        services.AddFavorites();
+        services.AddSearch();
+        services.AddLyrics();
+
         return services;
     }
 }

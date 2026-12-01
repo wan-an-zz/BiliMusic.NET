@@ -58,6 +58,30 @@ public sealed class ModuleRegistrationTests
     }
 
     [Fact]
+    public void 播放模块注册了音乐设置()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddBiliMusicDotNet();
+        services.AddSingleton<IEncryptService, DpapiEncryptService>();
+
+        var definitions = services
+            .Where(descriptor => descriptor.ServiceType == typeof(ISettingDefinition))
+            .Select(descriptor => descriptor.ImplementationInstance)
+            .OfType<ISettingDefinition>()
+            .ToArray();
+        var sections = services
+            .Where(descriptor => descriptor.ServiceType == typeof(SettingSectionDefinition))
+            .Select(descriptor => descriptor.ImplementationInstance)
+            .OfType<SettingSectionDefinition>()
+            .ToArray();
+
+        Assert.Contains(MusicSettings.Section, sections);
+        Assert.Contains(MusicSettings.DefaultVolume, definitions);
+        Assert.Contains(MusicSettings.HistoryLimit, definitions);
+    }
+
+    [Fact]
     public void 重复设置键构造即失败()
     {
         var section = new SettingSectionDefinition("dup", "重复", 0);

@@ -2,7 +2,7 @@ using BiliMusicDotNet.Models.Music;
 
 namespace BiliMusicDotNet.Models.Settings;
 
-/// <summary>音乐播放功能声明的设置分区与定义；由播放模块负责注册，契约层只提供定义。</summary>
+/// <summary>音乐播放分区的设置定义；注册在 <c>PlaybackUiModule</c>，设置页据此生成编辑项。</summary>
 public static class MusicSettings
 {
     /// <summary>音乐播放分区。</summary>

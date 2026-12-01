@@ -24,14 +24,17 @@ public sealed class BiliApiClient : IBiliApiClient, IDisposable
     private static readonly TimeSpan MinRequestInterval = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan WbiKeyTtl = TimeSpan.FromHours(6);
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(20);
-    private static readonly SemaphoreSlim DomainGate = new(1, 1);
-    private static DateTimeOffset _lastRequestAt = DateTimeOffset.MinValue;
+    // 服务在容器里是单例，实例级的门即进程级的门；不做静态字段以免多个客户端实例互相串扰。
+    private readonly SemaphoreSlim _domainGate = new(1, 1);
+    private DateTimeOffset _lastRequestAt = DateTimeOffset.MinValue;
 
     private readonly ICredentialService _credential;
     private readonly IWbiSigner _signer;
     private readonly ILogger<BiliApiClient> _logger;
     private readonly TimeProvider _time;
     private readonly HttpClient _http;
+
+    private readonly SemaphoreSlim _buvidGate = new(1, 1);
 
     private string? _buvid3;
     private string? _imgKey;
@@ -120,8 +123,6 @@ public sealed class BiliApiClient : IBiliApiClient, IDisposable
         string? cookie,
         CancellationToken cancellationToken)
     {
-        await ThrottleAsync(opts.SkipThrottle, cancellationToken).ConfigureAwait(false);
-
         var cookieHeader = await BuildCookieHeaderAsync(cookie, cancellationToken).ConfigureAwait(false);
 
         string queryString;
@@ -147,35 +148,25 @@ public sealed class BiliApiClient : IBiliApiClient, IDisposable
             request.Headers.TryAddWithoutValidation("Cookie", cookieHeader);
         }
 
-        var timeout = opts.Timeout ?? DefaultTimeout;
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutCts.CancelAfter(timeout);
-
-        var stopwatch = Stopwatch.StartNew();
-        using var response = await _http
-            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
+        var raw = await SendUnderGateAsync(
+                request,
+                opts.Timeout ?? DefaultTimeout,
+                opts.SkipThrottle,
+                cancellationToken)
             .ConfigureAwait(false);
-        var body = await response.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
-        stopwatch.Stop();
 
-        _logger.LogDebug(
-            "B 站请求完成：{Path}，HTTP {Status}，耗时 {Elapsed}ms",
-            path,
-            (int)response.StatusCode,
-            stopwatch.ElapsedMilliseconds);
-
-        if (!response.IsSuccessStatusCode)
+        if (raw.StatusCode is < 200 or >= 300)
         {
             throw new BiliApiException(
-                -(int)response.StatusCode,
-                response.ReasonPhrase ?? "HTTP 请求失败",
+                -raw.StatusCode,
+                raw.ReasonPhrase ?? "HTTP 请求失败",
                 path);
         }
 
         JsonDocument document;
         try
         {
-            document = JsonDocument.Parse(body);
+            document = JsonDocument.Parse(raw.Body);
         }
         catch (JsonException)
         {
@@ -191,6 +182,13 @@ public sealed class BiliApiClient : IBiliApiClient, IDisposable
             }
 
             var code = GetInt32(root, "code");
+            _logger.LogDebug(
+                "B 站请求完成：{Path}，HTTP {Status}，code {Code}，耗时 {Elapsed}ms",
+                path,
+                raw.StatusCode,
+                code,
+                raw.ElapsedMilliseconds);
+
             if (code != 0)
             {
                 throw new BiliApiException(code, GetString(root, "message") ?? "未知错误", path);
@@ -205,30 +203,50 @@ public sealed class BiliApiClient : IBiliApiClient, IDisposable
         }
     }
 
-    private async Task ThrottleAsync(bool skip, CancellationToken cancellationToken)
+    /// <summary>
+    /// 同一时刻只放行一个请求：节流等待、发送与读 body 都在门内，跨请求不会并发。
+    /// </summary>
+    private async Task<RawResponse> SendUnderGateAsync(
+        HttpRequestMessage request,
+        TimeSpan timeout,
+        bool skipThrottle,
+        CancellationToken cancellationToken)
     {
-        if (skip)
-        {
-            return;
-        }
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(timeout);
 
-        await DomainGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var stopwatch = Stopwatch.StartNew();
+        await _domainGate.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
         try
         {
-            var now = _time.GetUtcNow();
-            var remaining = MinRequestInterval - (now - _lastRequestAt);
-            if (remaining > TimeSpan.Zero)
+            if (!skipThrottle)
             {
-                await Task.Delay(remaining, cancellationToken).ConfigureAwait(false);
+                var now = _time.GetUtcNow();
+                var remaining = MinRequestInterval - (now - _lastRequestAt);
+                if (remaining > TimeSpan.Zero)
+                {
+                    await Task.Delay(remaining, timeoutCts.Token).ConfigureAwait(false);
+                }
+
+                _lastRequestAt = _time.GetUtcNow();
             }
 
-            _lastRequestAt = _time.GetUtcNow();
+            using var response = await _http
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
+                .ConfigureAwait(false);
+            var body = await response.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
+            stopwatch.Stop();
+
+            return new RawResponse((int)response.StatusCode, response.ReasonPhrase, body, stopwatch.ElapsedMilliseconds);
         }
         finally
         {
-            DomainGate.Release();
+            _domainGate.Release();
         }
     }
+
+    /// <summary>一次请求的原始结果。</summary>
+    private sealed record RawResponse(int StatusCode, string? ReasonPhrase, string Body, long ElapsedMilliseconds);
 
     private async Task<string> BuildCookieHeaderAsync(string? cookie, CancellationToken cancellationToken)
     {
@@ -237,7 +255,17 @@ public sealed class BiliApiClient : IBiliApiClient, IDisposable
             return cookie;
         }
 
-        _buvid3 ??= await FetchBuvid3Async(cancellationToken).ConfigureAwait(false);
+        // 并发请求只取一次 buvid3，避免重复打 spi 接口。
+        await _buvidGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _buvid3 ??= await FetchBuvid3Async(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _buvidGate.Release();
+        }
+
         if (_buvid3 is null)
         {
             return cookie ?? string.Empty;
@@ -299,23 +327,21 @@ public sealed class BiliApiClient : IBiliApiClient, IDisposable
             request.Headers.TryAddWithoutValidation("Cookie", cookie);
         }
 
-        using var response = await _http
-            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+        var raw = await SendUnderGateAsync(request, DefaultTimeout, skipThrottle: false, cancellationToken)
             .ConfigureAwait(false);
-        var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
-        if (!response.IsSuccessStatusCode)
+        if (raw.StatusCode is < 200 or >= 300)
         {
             throw new BiliApiException(
-                -(int)response.StatusCode,
-                response.ReasonPhrase ?? "HTTP 请求失败",
+                -raw.StatusCode,
+                raw.ReasonPhrase ?? "HTTP 请求失败",
                 path);
         }
 
         JsonDocument document;
         try
         {
-            document = JsonDocument.Parse(body);
+            document = JsonDocument.Parse(raw.Body);
         }
         catch (JsonException)
         {
@@ -334,7 +360,12 @@ public sealed class BiliApiClient : IBiliApiClient, IDisposable
     }
 
     /// <inheritdoc />
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        _http.Dispose();
+        _buvidGate.Dispose();
+        _domainGate.Dispose();
+    }
 
     private void ClearWbiKeys()
     {

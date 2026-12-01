@@ -228,6 +228,45 @@ public sealed class BiliApiClientTests
         Assert.True(stopwatch.ElapsedMilliseconds < 250, $"实际耗时 {stopwatch.ElapsedMilliseconds}ms");
     }
 
+    [Fact]
+    public async Task 同域请求同一时刻只发一个()
+    {
+        var active = 0;
+        var max = 0;
+        var gate = new object();
+        var handler = new FakeBiliHandler(url =>
+        {
+            if (url.Contains("/x/frontend/finger/spi"))
+            {
+                return Responses.Json(SpiBody);
+            }
+
+            lock (gate)
+            {
+                active++;
+                max = Math.Max(max, active);
+            }
+
+            Thread.Sleep(120);
+
+            lock (gate)
+            {
+                active--;
+            }
+
+            return Responses.Json(SuccessBody);
+        });
+        using var client = CreateClient(handler);
+
+        var tasks = new[] { "/x/a", "/x/b", "/x/c" }
+            .Select(path => Task.Run(() =>
+                client.GetAsync(path, Empty, new BiliApiRequestOptions(SkipThrottle: true), Ct)))
+            .ToArray();
+        await Task.WhenAll(tasks);
+
+        Assert.Equal(1, max);
+    }
+
     private static IReadOnlyDictionary<string, string?> Empty => new Dictionary<string, string?>();
 
     private static BiliApiClient CreateClient(FakeBiliHandler handler, FakeCredentialStore? store = null)

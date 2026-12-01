@@ -42,7 +42,6 @@ public sealed class SettingsMigrationTests
         Assert.Equal(
             Path.Combine(directory.Path, "BiliMusicDotNet", "Settings", "settings.json"),
             SettingsService.ResolveFilePath(directory.Path));
-        Assert.True(File.Exists(path));
         using var document = JsonDocument.Parse(File.ReadAllText(path));
         Assert.Equal(2, document.RootElement.GetProperty("version").GetInt32());
         Assert.True(File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "settings.v1.bak")));

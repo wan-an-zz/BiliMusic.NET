@@ -118,9 +118,14 @@ public sealed class SettingsService : ISettingsService
     public T Get<T>(SettingDefinition<T> definition) where T : notnull
     {
         ArgumentNullException.ThrowIfNull(definition);
-        return _values.TryGetValue(definition.Key, out var value) && value is T typed
-            ? typed
-            : definition.DefaultValue;
+
+        // 滑杆的防抖写在定时器线程，读取仍可能在界面线程，取值要加锁。
+        lock (_gate)
+        {
+            return _values.TryGetValue(definition.Key, out var value) && value is T typed
+                ? typed
+                : definition.DefaultValue;
+        }
     }
 
     /// <inheritdoc />
@@ -143,8 +148,9 @@ public sealed class SettingsService : ISettingsService
             _values[definition.Key] = normalized;
         }
 
-        Changed?.Invoke(this, new SettingChangedEventArgs(definition.Key, old, normalized));
+        // 先落盘再通知：订阅者抛异常时值已经持久化，不会出现"界面上变了、文件里没变"。
         Persist();
+        Changed?.Invoke(this, new SettingChangedEventArgs(definition.Key, old, normalized));
     }
 
     /// <inheritdoc />
@@ -275,7 +281,9 @@ public sealed class SettingsService : ISettingsService
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "备份旧设置文件失败：{Path}", _filePath);
+            // 没有备份就不做原地升级：宁可继续用旧文件，也不要把旧值覆盖掉。
+            _logger.LogWarning(ex, "备份旧设置文件失败，本次不做迁移：{Path}", _filePath);
+            return;
         }
 
         if (root.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)

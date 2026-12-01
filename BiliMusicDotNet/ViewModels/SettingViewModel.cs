@@ -6,8 +6,6 @@ using BiliMusicDotNet.Models.Navigation;
 using BiliMusicDotNet.ViewModels.Settings;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace BiliMusicDotNet.ViewModels;
 
@@ -17,20 +15,14 @@ namespace BiliMusicDotNet.ViewModels;
 public sealed partial class SettingViewModel : ViewModelBase, IDisposable
 {
     private readonly IPageNavigator _navigator;
-    private readonly ILogger<SettingViewModel> _logger;
 
     /// <summary>由容器创建。</summary>
     /// <param name="settings">设置读写入口。</param>
     /// <param name="navigator">页面栈。</param>
-    /// <param name="logger">日志器。</param>
-    public SettingViewModel(
-        ISettingsService settings,
-        IPageNavigator navigator,
-        ILogger<SettingViewModel>? logger = null)
+    public SettingViewModel(ISettingsService settings, IPageNavigator navigator)
     {
         ArgumentNullException.ThrowIfNull(settings);
         _navigator = navigator ?? throw new ArgumentNullException(nameof(navigator));
-        _logger = logger ?? NullLogger<SettingViewModel>.Instance;
 
         Sections = settings.Sections
             .Select(snapshot => new SettingSectionViewModel(
@@ -62,19 +54,18 @@ public sealed partial class SettingViewModel : ViewModelBase, IDisposable
     {
         if (IsOpen)
         {
-            _navigator.Pop();
+            Close();
+            return;
         }
-        else
-        {
-            _navigator.Push(this);
-        }
+
+        _navigator.Push(this);
     }
 
-    /// <summary>关闭设置页。</summary>
+    /// <summary>关闭设置页；只在自己位于栈顶时出栈，避免把别的页面弹掉。</summary>
     [RelayCommand]
     private void Close()
     {
-        if (IsOpen)
+        if (IsOpen && ReferenceEquals(_navigator.Current, this))
         {
             _navigator.Pop();
         }

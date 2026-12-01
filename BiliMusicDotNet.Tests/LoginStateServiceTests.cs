@@ -78,6 +78,20 @@ public sealed class LoginStateServiceTests
         Assert.Equal([LoginState.LoggedIn, LoginState.Idle], states);
     }
 
+    [Fact]
+    public void 同一次变化不会因两个事件源重复透传()
+    {
+        var login = new HeadlessServices.StubLoginService();
+        var service = new LoginStateService(login, new FakeCredentialStore());
+        var states = new List<LoginState>();
+        service.StateChanged += (_, e) => states.Add(e.State);
+
+        login.RaiseLoginSucceeded(null);
+        login.RaiseStateChanged(new LoginStateChangedEventArgs(LoginState.LoggedIn, "已登录", null));
+
+        Assert.Equal([LoginState.LoggedIn], states);
+    }
+
     private static LoginStateService Create(out HeadlessServices.StubLoginService login)
     {
         login = new HeadlessServices.StubLoginService();

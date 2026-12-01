@@ -12,6 +12,7 @@ public sealed class LoginStateService : ILoginStateService
 {
     private readonly IBiliLoginService _login;
     private readonly ICredentialService _credential;
+    private (LoginState State, string Message)? _lastForwarded;
 
     /// <summary>由容器创建。</summary>
     public LoginStateService(IBiliLoginService login, ICredentialService credential)
@@ -48,11 +49,22 @@ public sealed class LoginStateService : ILoginStateService
     public event EventHandler<LoginStateChangedEventArgs>? StateChanged;
 
     private void OnLoginSucceeded(object? sender, LoginSucceededEventArgs e)
-        => StateChanged?.Invoke(this, new LoginStateChangedEventArgs(LoginState.LoggedIn, "已登录", e.Profile));
+        => Forward(new LoginStateChangedEventArgs(LoginState.LoggedIn, "已登录", e.Profile));
 
     private void OnLoggedOut(object? sender, LoggedOutEventArgs e)
-        => StateChanged?.Invoke(this, new LoginStateChangedEventArgs(LoginState.Idle, "已登出", null));
+        => Forward(new LoginStateChangedEventArgs(LoginState.Idle, "已登出", null));
 
-    private void OnStateChanged(object? sender, LoginStateChangedEventArgs e)
-        => StateChanged?.Invoke(this, e);
+    private void OnStateChanged(object? sender, LoginStateChangedEventArgs e) => Forward(e);
+
+    /// <summary>登录服务对同一次状态变化会同时发专用事件与 StateChanged，这里只放行一次。</summary>
+    private void Forward(LoginStateChangedEventArgs args)
+    {
+        if (_lastForwarded == (args.State, args.Message))
+        {
+            return;
+        }
+
+        _lastForwarded = (args.State, args.Message);
+        StateChanged?.Invoke(this, args);
+    }
 }

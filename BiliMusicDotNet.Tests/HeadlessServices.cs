@@ -108,6 +108,10 @@ internal static class HeadlessServices
         public void RaiseLoggedOut()
             => LoggedOut?.Invoke(this, new LoggedOutEventArgs());
 
+        /// <summary>真实登录服务会额外发 StateChanged；替身用它验证去重。</summary>
+        public void RaiseStateChanged(LoginStateChangedEventArgs args)
+            => StateChanged?.Invoke(this, args);
+
         public Task<QrSession> CreateQrSessionAsync(CancellationToken cancellationToken = default)
         {
             CreateSessionCallCount++;

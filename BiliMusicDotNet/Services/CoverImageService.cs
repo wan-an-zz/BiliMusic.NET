@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
@@ -31,7 +32,8 @@ public sealed class CoverImageService : ICoverImageService, IDisposable
     private readonly HttpClient _http;
     private readonly Dictionary<string, Bitmap> _memory = new(StringComparer.Ordinal);
     private readonly LinkedList<string> _order = new();
-    private readonly HashSet<string> _failed = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> _failed = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Lazy<Task<Bitmap?>>> _inflight = new(StringComparer.Ordinal);
     private readonly object _gate = new();
 
     /// <summary>由容器创建。</summary>
@@ -62,7 +64,21 @@ public sealed class CoverImageService : ICoverImageService, IDisposable
     }
 
     /// <inheritdoc />
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        _http.Dispose();
+
+        lock (_gate)
+        {
+            foreach (var bitmap in _memory.Values)
+            {
+                bitmap.Dispose();
+            }
+
+            _memory.Clear();
+            _order.Clear();
+        }
+    }
 
     /// <inheritdoc />
     public async Task<Bitmap?> GetAsync(Uri? uri, CancellationToken cancellationToken = default)
@@ -80,11 +96,30 @@ public sealed class CoverImageService : ICoverImageService, IDisposable
             return cached;
         }
 
-        if (_failed.Contains(key))
+        if (_failed.ContainsKey(key))
         {
             return null;
         }
 
+        // 同一地址并发请求共享同一次加载：列表一次追加几十行时不会重复下载同一张封面。
+        var lazy = _inflight.GetOrAdd(
+            key,
+            _ => new Lazy<Task<Bitmap?>>(() => LoadAsync(key, uri, cancellationToken)));
+        try
+        {
+            return await lazy.Value.ConfigureAwait(false);
+        }
+        finally
+        {
+            if (lazy.IsValueCreated && lazy.Value.IsCompleted)
+            {
+                _inflight.TryRemove(key, out _);
+            }
+        }
+    }
+
+    private async Task<Bitmap?> LoadAsync(string key, Uri uri, CancellationToken cancellationToken)
+    {
         var bytes = await _storage.ReadBytesAsync(DiskPath(key), cancellationToken).ConfigureAwait(false);
         if (bytes is null)
         {
@@ -97,14 +132,14 @@ public sealed class CoverImageService : ICoverImageService, IDisposable
 
         if (bytes is null)
         {
-            _failed.Add(key);
+            _failed.TryAdd(key, 0);
             return null;
         }
 
         var bitmap = Decode(bytes);
         if (bitmap is null)
         {
-            _failed.Add(key);
+            _failed.TryAdd(key, 0);
             return null;
         }
 
@@ -132,26 +167,20 @@ public sealed class CoverImageService : ICoverImageService, IDisposable
     {
         lock (_gate)
         {
-            if (_memory.TryGetValue(key, out var existing))
+            if (_memory.ContainsKey(key))
             {
                 _order.Remove(key);
-                if (!ReferenceEquals(existing, bitmap))
-                {
-                    existing.Dispose();
-                }
             }
 
             _memory[key] = bitmap;
             _order.AddLast(key);
 
+            // 逐出只丢引用、不 Dispose：行视图仍可能正拿这张位图渲染，释放会抛 ObjectDisposedException。
             while (_order.Count > MaxEntries)
             {
                 var oldest = _order.First!.Value;
                 _order.RemoveFirst();
-                if (_memory.Remove(oldest, out var evicted))
-                {
-                    evicted.Dispose();
-                }
+                _memory.Remove(oldest);
             }
         }
     }

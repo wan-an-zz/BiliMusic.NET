@@ -111,6 +111,46 @@ public sealed class CoverImageServiceTests
         Assert.Equal(256, service.MemoryCount);
     }
 
+    [AvaloniaFact]
+    public async Task 并发请求同一封面只下载一次()
+    {
+        using var gate = new ManualResetEventSlim(false);
+        var storage = new FakeLocalStorage();
+        var handler = new FakeBiliHandler(_ =>
+        {
+            gate.Wait(TimeSpan.FromSeconds(5));
+            return Responses.Bytes(TestImages.Png);
+        });
+        using var service = NewService(storage, handler);
+
+        var tasks = Enumerable.Range(0, 4).Select(_ => Task.Run(() => service.GetAsync(Cover, Ct))).ToArray();
+        await Task.Delay(100);
+        gate.Set();
+        var bitmaps = await Task.WhenAll(tasks);
+
+        Assert.Single(handler.Requests);
+        Assert.All(bitmaps, bitmap => Assert.NotNull(bitmap));
+    }
+
+    [AvaloniaFact]
+    public async Task 逐出后的位图不会被释放()
+    {
+        var storage = new FakeLocalStorage();
+        var handler = new FakeBiliHandler(_ => Responses.Bytes(TestImages.Png));
+        using var service = NewService(storage, handler);
+
+        var first = await service.GetAsync(Cover, Ct);
+        Assert.NotNull(first);
+
+        for (var index = 0; index < 257; index++)
+        {
+            await service.GetAsync(new Uri($"https://i0.hdslb.com/bfs/archive/evict-{index}.jpg"), Ct);
+        }
+
+        // 逐出只是丢缓存引用：位图仍可能正被行视图渲染，访问它不能抛 ObjectDisposedException。
+        Assert.True(first.PixelSize.Width > 0);
+    }
+
     private static CoverImageService NewService(FakeLocalStorage storage, FakeBiliHandler handler)
         => new(NullLogger<CoverImageService>.Instance, storage, handler);
 

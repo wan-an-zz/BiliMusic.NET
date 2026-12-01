@@ -16,9 +16,14 @@ public partial class SettingView : UserControl
             desktop.Margin = new Thickness(24, 56, 24, LayoutMetrics.OverlayBottomInset);
         }
 
+#if ANDROID
+        const double bottomInset = LayoutMetrics.AndroidOverlayBottomInset;
+#else
+        const double bottomInset = LayoutMetrics.OverlayBottomInset;
+#endif
         if (this.FindControl<StackPanel>("AndroidContentPanel") is { } android)
         {
-            android.Margin = new Thickness(0, 20, 0, LayoutMetrics.OverlayBottomInset);
+            android.Margin = new Thickness(0, 20, 0, bottomInset);
         }
     }
 }

@@ -1,8 +1,13 @@
 using Avalonia;
 using Avalonia.Headless;
 using BiliMusicDotNet.Tests;
+using Xunit;
 
 [assembly: AvaloniaTestApplication(typeof(TestAppBuilder))]
+
+// 主题里的图形对象带线程亲和性：多个 Avalonia 用例并行跑在不同线程上会互相踩，
+// 表现为 "The calling thread cannot access this object"。
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace BiliMusicDotNet.Tests;
 

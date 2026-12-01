@@ -1,5 +1,6 @@
 using System;
 using Avalonia.Controls.Notifications;
+using Avalonia.Headless.XUnit;
 using BiliMusicDotNet.Abstracts;
 using BiliMusicDotNet.Services;
 using BiliMusicDotNet.Tests.Support;
@@ -28,7 +29,27 @@ public sealed class ToastServiceTests
     public void 四种提示类型映射到正确标题(ToastKind kind, string expected)
         => Assert.Equal(expected, SukiToastService.TitleFor(kind));
 
-    [Fact]
+    [AvaloniaTheory]
+    [InlineData(ToastKind.Info, "提示")]
+    [InlineData(ToastKind.Success, "完成")]
+    [InlineData(ToastKind.Warning, "注意")]
+    [InlineData(ToastKind.Error, "出错了")]
+    public void 每种提示类型都真的入队(ToastKind kind, string expectedTitle)
+    {
+        var ui = new FakeUiDispatcher();
+        var service = new SukiToastService(ui);
+        ISukiToast? queued = null;
+        service.Manager.OnToastQueued += (_, e) => queued = e.Toast;
+
+        service.Show("内容", kind);
+        ui.RunAll();
+
+        Assert.NotNull(queued);
+        Assert.Equal(expectedTitle, queued!.Title);
+        Assert.Equal("内容", queued.Content);
+    }
+
+    [AvaloniaFact]
     public void Show经Post转投UI线程并透传文案()
     {
         var ui = new FakeUiDispatcher();
@@ -48,7 +69,7 @@ public sealed class ToastServiceTests
         Assert.Equal("完成", queued.Title);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void 安卓Toast也经Post转投()
     {
         var ui = new FakeUiDispatcher();
@@ -61,7 +82,7 @@ public sealed class ToastServiceTests
         Assert.Null(Record.Exception(ui.RunAll));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void Manager异常不冒泡到业务()
     {
         var ui = new FakeUiDispatcher();

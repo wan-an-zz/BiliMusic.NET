@@ -17,8 +17,10 @@ public sealed class PlaybackClock : IPlaybackClock
 
     private readonly IMusicService _music;
     private readonly Timer _timer;
+    private readonly object _gate = new();
     private PlaybackProgress _current;
     private int _sampling;
+    private int _disposed;
 
     /// <summary>由容器创建。</summary>
     /// <param name="music">读取进度与状态的播放服务。</param>
@@ -31,7 +33,16 @@ public sealed class PlaybackClock : IPlaybackClock
     }
 
     /// <inheritdoc />
-    public PlaybackProgress Current => _current;
+    public PlaybackProgress Current
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _current;
+            }
+        }
+    }
 
     /// <inheritdoc />
     public event EventHandler<PlaybackProgress>? Tick;
@@ -39,6 +50,7 @@ public sealed class PlaybackClock : IPlaybackClock
     /// <inheritdoc />
     public void Dispose()
     {
+        Interlocked.Exchange(ref _disposed, 1);
         _timer.Dispose();
         _music.StateChanged -= OnStateChanged;
     }
@@ -51,6 +63,11 @@ public sealed class PlaybackClock : IPlaybackClock
 
     private void OnTimerTick(object? state)
     {
+        if (Volatile.Read(ref _disposed) == 1)
+        {
+            return;
+        }
+
         if (Interlocked.Exchange(ref _sampling, 1) == 1)
         {
             return;
@@ -72,6 +89,11 @@ public sealed class PlaybackClock : IPlaybackClock
 
     private PlaybackProgress Capture()
     {
+        if (Volatile.Read(ref _disposed) == 1)
+        {
+            return Current;
+        }
+
         var current = _music.Current;
         return new PlaybackProgress(
             current?.Bvid,
@@ -83,7 +105,16 @@ public sealed class PlaybackClock : IPlaybackClock
 
     private void Publish(PlaybackProgress progress)
     {
-        _current = progress;
+        if (Volatile.Read(ref _disposed) == 1)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            _current = progress;
+        }
+
         Tick?.Invoke(this, progress);
     }
 

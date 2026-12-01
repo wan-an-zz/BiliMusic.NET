@@ -18,7 +18,7 @@ public sealed class CherylToastPresenter : Panel
 
     private readonly Border _bubble;
     private readonly TextBlock _text;
-    private DispatcherTimer? _timer;
+    private readonly DispatcherTimer _timer;
 
     public CherylToastPresenter()
     {
@@ -45,6 +45,9 @@ public sealed class CherylToastPresenter : Panel
 
         Children.Add(_bubble);
         IsVisible = false;
+
+        _timer = new DispatcherTimer { Interval = Duration };
+        _timer.Tick += OnTimerTick;
     }
 
     /// <summary>显示一条提示并在 3 秒后自动收起。</summary>
@@ -61,16 +64,13 @@ public sealed class CherylToastPresenter : Panel
 
         IsVisible = true;
 
-        _timer?.Stop();
-        _timer = new DispatcherTimer { Interval = Duration };
-        _timer.Tick += OnTimerTick;
+        _timer.Stop();
         _timer.Start();
     }
 
     private void OnTimerTick(object? sender, EventArgs e)
     {
-        _timer?.Stop();
-        _timer = null;
+        _timer.Stop();
         IsVisible = false;
     }
 }

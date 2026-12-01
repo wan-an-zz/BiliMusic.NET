@@ -20,10 +20,13 @@ public partial class DesktopMainWindow : Window
     {
         InitializeComponent();
 
-        DataContext = App.Services!.GetRequiredService<MainViewModel>();
+        var services = App.Services
+            ?? throw new InvalidOperationException("App.Services 未初始化，无法创建主窗口。");
+
+        DataContext = services.GetRequiredService<MainViewModel>();
 
         // 标题栏齿轮不认识主视图模型：设置页自己管页面栈，齿轮只切它的打开状态。
-        _settings = App.Services.GetRequiredService<SettingViewModel>();
+        _settings = services.GetRequiredService<SettingViewModel>();
         _settings.PropertyChanged += OnSettingsPropertyChanged;
 
         Closing += OnClosing;

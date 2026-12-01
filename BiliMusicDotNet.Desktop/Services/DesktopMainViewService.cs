@@ -12,8 +12,5 @@ namespace BiliMusicDotNet.Desktop.Services;
 public sealed class DesktopMainViewService : IMainViewService
 {
     /// <inheritdoc />
-    public Control CreateMainView(MainViewModel viewModel) => new DesktopMainWindow
-    {
-        DataContext = viewModel
-    };
+    public Control CreateMainView(MainViewModel viewModel) => new DesktopMainWindow();
 }

@@ -270,11 +270,27 @@ public sealed class TrackListViewModelTests
         Assert.Equal("BV1", Assert.Single(details.Opened).Bvid);
     }
 
+    [Fact]
+    public async Task 加载结果的界面写入经调度器转投()
+    {
+        var source = new FakeTrackListSource
+        {
+            LoadOverride = (_, _) => Task.Run(() => new TrackListPage([Track("BV1")], HasMore: false)),
+        };
+        var ui = new RecordingUiDispatcher();
+        using var vm = Create(source, ui: ui);
+
+        await vm.LoadFirstPageAsync(Ct);
+
+        Assert.Single(vm.Items);
+        Assert.True(ui.InvokeCount >= 2, "开始加载与写入结果都应经 IUiDispatcher 转投");
+    }
+
     private static TrackListViewModel Create(
         FakeTrackListSource source,
         FakeMusicService? music = null,
         FakeToastService? toast = null,
-        FakeUiDispatcher? ui = null,
+        IUiDispatcher? ui = null,
         FakeMusicDetailLauncher? details = null,
         TrackListOptions? options = null)
         => new(

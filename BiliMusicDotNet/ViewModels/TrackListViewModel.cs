@@ -5,6 +5,7 @@ using System.Collections.Specialized;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Media.Imaging;
 using BiliMusicDotNet.Abstracts;
 using BiliMusicDotNet.Models.Errors;
 using BiliMusicDotNet.Models.Music;
@@ -199,8 +200,11 @@ public sealed partial class TrackListViewModel : ViewModelBase, IDisposable
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cts.Token);
         var token = linked.Token;
 
-        IsLoading = true;
-        ErrorMessage = null;
+        await OnUiAsync(() =>
+        {
+            IsLoading = true;
+            ErrorMessage = null;
+        }).ConfigureAwait(false);
 
         try
         {
@@ -212,19 +216,7 @@ public sealed partial class TrackListViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            if (reset)
-            {
-                Items.Clear();
-            }
-
-            _lastLoadedPage = page;
-            HasMore = slice.HasMore;
-            if (slice.TotalCount is { } total)
-            {
-                TotalCount = total;
-            }
-
-            Append(slice.Items);
+            await OnUiAsync(() => ApplyPage(page, reset, slice, token)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -237,17 +229,57 @@ public sealed partial class TrackListViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            ErrorMessage = BiliErrorMessages.Describe(ex);
-            _lastErrorKind = BiliErrorMessages.Classify(ex);
-            OnPropertyChanged(nameof(LastErrorKind));
-            _failurePaused = true;
-            _failedPage = page;
+            await OnUiAsync(() => ApplyFailure(page, ex, token)).ConfigureAwait(false);
         }
         finally
         {
-            IsLoading = false;
+            await OnUiAsync(() => IsLoading = false).ConfigureAwait(false);
         }
     }
+
+    /// <summary>数据源在线程池返回后，结果必须回到界面线程再写入集合与绑定属性。</summary>
+    private void ApplyPage(int page, bool reset, TrackListPage slice, CancellationToken token)
+    {
+        if (token.IsCancellationRequested || _disposed)
+        {
+            return;
+        }
+
+        if (reset)
+        {
+            Items.Clear();
+        }
+
+        _lastLoadedPage = page;
+        HasMore = slice.HasMore;
+        if (slice.TotalCount is { } total)
+        {
+            TotalCount = total;
+        }
+
+        Append(slice.Items);
+    }
+
+    private void ApplyFailure(int page, Exception exception, CancellationToken token)
+    {
+        if (token.IsCancellationRequested || _disposed)
+        {
+            return;
+        }
+
+        ErrorMessage = BiliErrorMessages.Describe(exception);
+        _lastErrorKind = BiliErrorMessages.Classify(exception);
+        OnPropertyChanged(nameof(LastErrorKind));
+        _failurePaused = true;
+        _failedPage = page;
+    }
+
+    private Task OnUiAsync(Action action)
+        => _ui.InvokeAsync(() =>
+        {
+            action();
+            return Task.CompletedTask;
+        });
 
     private void Append(IReadOnlyList<MusicTrack> tracks)
     {
@@ -276,7 +308,17 @@ public sealed partial class TrackListViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        var bitmap = await _covers.GetAsync(row.CoverUri).ConfigureAwait(false);
+        Bitmap? bitmap;
+        try
+        {
+            bitmap = await _covers.GetAsync(row.CoverUri).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // 封面只是展示要素：取图失败不影响列表可用。
+            return;
+        }
+
         if (bitmap is null || _disposed)
         {
             return;
@@ -312,11 +354,27 @@ public sealed partial class TrackListViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private Task PlayAsync(TrackRowViewModel? row)
-        => row is null ? Task.CompletedTask : _music.PlayMusicAsync(row.Bvid);
+    private async Task PlayAsync(TrackRowViewModel? row)
+    {
+        if (row is null)
+        {
+            return;
+        }
 
-    private Task EnqueueAsync(TrackRowViewModel? row)
-        => row is null ? Task.CompletedTask : _music.InsertMusicsAsync([row.Bvid]);
+        await RunCommandAsync(async () => { await _music.PlayMusicAsync(row.Bvid).ConfigureAwait(false); })
+            .ConfigureAwait(false);
+    }
+
+    private async Task EnqueueAsync(TrackRowViewModel? row)
+    {
+        if (row is null)
+        {
+            return;
+        }
+
+        await RunCommandAsync(async () => { await _music.InsertMusicsAsync([row.Bvid]).ConfigureAwait(false); })
+            .ConfigureAwait(false);
+    }
 
     private async Task PlayNextAsync(TrackRowViewModel? row)
     {
@@ -325,15 +383,23 @@ public sealed partial class TrackListViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        var queued = await _music.QueueNextAsync(row.Bvid).ConfigureAwait(false);
-        if (queued)
+        var queued = await RunCommandAsync<bool>(() => _music.QueueNextAsync(row.Bvid)).ConfigureAwait(false);
+        if (queued is true)
         {
             _toast.Show("已加入下一首", ToastKind.Success);
         }
     }
 
-    private Task OpenDetailAsync(TrackRowViewModel? row)
-        => row is null ? Task.CompletedTask : _details.OpenAsync(row.Track);
+    private async Task OpenDetailAsync(TrackRowViewModel? row)
+    {
+        if (row is null)
+        {
+            return;
+        }
+
+        await RunCommandAsync(async () => { await _details.OpenAsync(row.Track).ConfigureAwait(false); })
+            .ConfigureAwait(false);
+    }
 
     private async Task PlayAllAsync()
     {
@@ -342,24 +408,61 @@ public sealed partial class TrackListViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        IReadOnlyList<MusicTrack> tracks;
-        if (_options.PlayAllLoadsAllPages)
+        var tracks = await RunCommandAsync<IReadOnlyList<MusicTrack>>(async () =>
         {
-            tracks = await _source.LoadAllAsync(null, _cts.Token).ConfigureAwait(false);
-        }
-        else
-        {
-            tracks = Items.Select(row => row.Track).ToArray();
-        }
+            if (_options.PlayAllLoadsAllPages)
+            {
+                return await _source.LoadAllAsync(null, _cts.Token).ConfigureAwait(false);
+            }
 
-        if (tracks.Count == 0)
+            return Items.Select(item => item.Track).ToArray();
+        }).ConfigureAwait(false);
+
+        if (tracks is null || tracks.Count == 0)
         {
             return;
         }
 
-        await _music.ReplacePlaylistAsync(tracks.Select(track => track.Bvid)).ConfigureAwait(false);
-        _toast.Show("已替换待播放列表", ToastKind.Success);
+        var replaced = await RunCommandAsync(async () =>
+        {
+            await _music.ReplacePlaylistAsync(tracks.Select(track => track.Bvid)).ConfigureAwait(false);
+            return true;
+        }).ConfigureAwait(false);
+
+        if (replaced is true)
+        {
+            _toast.Show("已替换待播放列表", ToastKind.Success);
+        }
     }
+
+    /// <summary>命令型调用统一兜底：失败转成提示，异常不留给 AsyncRelayCommand。</summary>
+    private async Task<T?> RunCommandAsync<T>(Func<Task<T>> action)
+    {
+        try
+        {
+            return await action().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            ShowCommandError(ex);
+            return default;
+        }
+    }
+
+    private async Task RunCommandAsync(Func<Task> action)
+    {
+        try
+        {
+            await action().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            ShowCommandError(ex);
+        }
+    }
+
+    private void ShowCommandError(Exception exception)
+        => _ui.Post(() => _toast.Show(BiliErrorMessages.Describe(exception), ToastKind.Error));
 
     private void Cancel()
     {

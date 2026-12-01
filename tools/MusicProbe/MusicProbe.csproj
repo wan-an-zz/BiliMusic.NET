@@ -24,6 +24,8 @@
     -->
     <ItemGroup>
         <Compile Include="..\..\BiliMusicDotNet\Abstracts\IMusicService.cs" Link="Linked\IMusicService.cs"/>
+        <Compile Include="..\..\BiliMusicDotNet\Abstracts\ISettingsService.cs" Link="Linked\ISettingsService.cs"/>
+        <Compile Include="..\..\BiliMusicDotNet\Models\Settings\*.cs" Link="Linked\Models\Settings\%(Filename)%(Extension)"/>
         <Compile Include="..\..\BiliMusicDotNet\Abstracts\ICredentialService.cs" Link="Linked\ICredentialService.cs"/>
         <Compile Include="..\..\BiliMusicDotNet\Abstracts\IAudioEngine.cs" Link="Linked\IAudioEngine.cs"/>
         <Compile Include="..\..\BiliMusicDotNet\Models\Music\*.cs" Link="Linked\Models\Music\%(Filename)%(Extension)"/>

@@ -3,10 +3,9 @@ using BiliMusicDotNet.Models.Login;
 
 namespace BiliMusicDotNet.Abstracts;
 
-/// <summary>业务层判断登录态与取 mid 的唯一入口。</summary>
+/// <summary>业务层判断登录态与取 mid 的入口。</summary>
 /// <remarks>
-/// 收藏夹、歌词、搜索等业务层只通过本接口判断登录态与取 mid，
-/// 不得直读 <see cref="ICredentialService"/> 或 <see cref="IBiliLoginService"/>。
+/// 登录态有两个来源（登录服务与凭据文件），由本接口合并；业务层直读它们会拿到不一致的结果。
 /// </remarks>
 public interface ILoginStateService
 {

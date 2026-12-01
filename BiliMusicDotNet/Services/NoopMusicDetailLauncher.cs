@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 
 namespace BiliMusicDotNet.Services;
 
-/// <summary><see cref="IMusicDetailLauncher"/> 的空实现：只记日志，避免六个分支在播放控制合入前编译不过。</summary>
+/// <summary><see cref="IMusicDetailLauncher"/> 的占位实现：记录调用并直接完成，让列表的详情入口始终可用。</summary>
 public sealed class NoopMusicDetailLauncher(ILogger<NoopMusicDetailLauncher> logger) : IMusicDetailLauncher
 {
     /// <inheritdoc />

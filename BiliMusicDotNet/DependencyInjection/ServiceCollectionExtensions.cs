@@ -22,7 +22,7 @@ public static class ServiceCollectionExtensions
     {
         // 日志：ILogger<T> 经 NLog 输出，级别过滤由 nlog.config 统一决定。
         services.AddAppLogging();
-        
+
         services.AddSingleton<ViewLocator>();
 
         // Messenger
@@ -45,7 +45,7 @@ public static class ServiceCollectionExtensions
         services.AddTransient<RecommendationPageView>();
         services.AddTransient<QrLoginView>();
         services.AddTransient<SettingView>();
-        
+
         // Services
         // 凭据服务先注册：登录服务依赖它读取与落盘凭据。
         services.AddSingleton<ICredentialService, CredentialService>();

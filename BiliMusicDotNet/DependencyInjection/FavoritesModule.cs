@@ -3,7 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace BiliMusicDotNet.DependencyInjection;
 
-/// <summary>收藏夹模块：契约批次只提供空骨架，收藏夹分支往里注册自己的服务。</summary>
+/// <summary>收藏夹功能的服务注册入口；功能实现后把服务加在这里。</summary>
 public static class FavoritesModule
 {
     /// <summary>注册收藏夹所需的服务。</summary>

@@ -25,7 +25,7 @@ public sealed class PageNavigator : IPageNavigator
     {
         ArgumentNullException.ThrowIfNull(page);
 
-        // 详情页是单例：重复点入口不应叠出多层。
+        // 同一页重复 Push 会让返回键退很多层，这里直接忽略。
         if (ReferenceEquals(Current, page))
         {
             return;

@@ -7,7 +7,7 @@ namespace BiliMusicDotNet.Abstracts;
 /// <summary>本地文件读写：只接受相对路径，根目录固定为应用数据目录。</summary>
 public interface ILocalStorage
 {
-    /// <summary>存储根目录，只用于诊断与清理，不要用它自己拼路径写文件。</summary>
+    /// <summary>存储根目录；写文件仍应走本接口，绕开它会失去越界路径校验。</summary>
     string RootDirectory { get; }
 
     /// <summary>读取文本；文件不存在或读失败时返回 <see langword="null"/>。</summary>

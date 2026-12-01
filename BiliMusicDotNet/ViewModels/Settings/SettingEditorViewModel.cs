@@ -23,6 +23,7 @@ public abstract partial class SettingEditorViewModel : ObservableObject, IDispos
 
     private readonly Timer? _debounceTimer;
     private object _current = null!;
+    private bool _hasPendingWrite;
 
     /// <summary>由工厂创建。</summary>
     protected SettingEditorViewModel(ISettingDefinition definition)
@@ -110,24 +111,24 @@ public abstract partial class SettingEditorViewModel : ObservableObject, IDispos
     /// <summary>滑杆值；变化后防抖 300 毫秒才提交。</summary>
     public double DoubleValue
     {
-        get => Convert.ToDouble(_current, CultureInfo.InvariantCulture);
+        get => CurrentNumber;
         set => SetPending(value);
     }
 
     /// <summary>滑杆右侧的数值文本。</summary>
-    public string DoubleText => Convert.ToDouble(_current, CultureInfo.InvariantCulture).ToString("0.##", CultureInfo.InvariantCulture);
+    public string DoubleText => CurrentNumber.ToString("0.##", CultureInfo.InvariantCulture);
 
     /// <summary>整数输入值。</summary>
     public int IntValue
     {
-        get => Convert.ToInt32(_current, CultureInfo.InvariantCulture);
+        get => (int)CurrentNumber;
         set => Commit(value);
     }
 
     /// <summary>数字输入框绑定门面。</summary>
     public decimal? NumericValue
     {
-        get => Convert.ToDecimal(_current, CultureInfo.InvariantCulture);
+        get => (decimal)CurrentNumber;
         set
         {
             if (value is { } number)
@@ -173,7 +174,22 @@ public abstract partial class SettingEditorViewModel : ObservableObject, IDispos
     }
 
     /// <inheritdoc />
-    public void Dispose() => _debounceTimer?.Dispose();
+    public void Dispose()
+    {
+        if (_debounceTimer is null)
+        {
+            return;
+        }
+
+        _debounceTimer.Dispose();
+
+        // 防抖期内的最后一次拖动不能因为页面关闭而丢失。
+        if (_hasPendingWrite)
+        {
+            _hasPendingWrite = false;
+            WriteValue(_current);
+        }
+    }
 
     /// <summary>从设置服务读取当前值。</summary>
     protected abstract object ReadValue();
@@ -187,6 +203,7 @@ public abstract partial class SettingEditorViewModel : ObservableObject, IDispos
     private void SetPending(object value)
     {
         _current = value;
+        _hasPendingWrite = true;
         RaiseValueChanged();
         _debounceTimer?.Change(SliderDebounce, Timeout.InfiniteTimeSpan);
     }
@@ -194,9 +211,22 @@ public abstract partial class SettingEditorViewModel : ObservableObject, IDispos
     private void Commit(object value)
     {
         _current = value;
+        _hasPendingWrite = false;
         RaiseValueChanged();
         WriteValue(value);
     }
+
+    /// <summary>当前值换算成数字；非数值项返回 0，隐藏控件的绑定求值不会抛异常。</summary>
+    private double CurrentNumber => _current switch
+    {
+        double value => value,
+        float value => value,
+        decimal value => (double)value,
+        long value => value,
+        short value => value,
+        int value => value,
+        _ => 0,
+    };
 
     private void RaiseValueChanged()
     {
@@ -209,7 +239,11 @@ public abstract partial class SettingEditorViewModel : ObservableObject, IDispos
         OnPropertyChanged(nameof(SelectedOptionTitle));
     }
 
-    private void OnDebounceElapsed(object? state) => WriteValue(_current);
+    private void OnDebounceElapsed(object? state)
+    {
+        _hasPendingWrite = false;
+        WriteValue(_current);
+    }
 
     private static bool IsNumeric(Type type)
         => type == typeof(int)
@@ -240,21 +274,11 @@ public abstract partial class SettingEditorViewModel : ObservableObject, IDispos
 
         protected override void WriteValue(object value)
         {
-            object converted;
-            if (value is T typed)
-            {
-                converted = typed;
-            }
-            else if (typeof(T).IsEnum)
-            {
-                converted = value;
-            }
-            else
-            {
-                converted = Convert.ChangeType(value, typeof(T), CultureInfo.InvariantCulture)!;
-            }
+            var converted = value is T typed
+                ? typed
+                : (T)Convert.ChangeType(value, typeof(T), CultureInfo.InvariantCulture)!;
 
-            _settings.Set(_definition, (T)converted);
+            _settings.Set(_definition, converted);
         }
     }
 }

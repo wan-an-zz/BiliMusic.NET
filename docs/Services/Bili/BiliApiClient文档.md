@@ -120,7 +120,7 @@ var data = await _client.GetAsync(
     new Dictionary<string, string?>
     {
         ["search_type"] = "video",
-        ["keyword"] = "久经石让",
+        ["keyword"] = "久石让",
         ["page"] = "1",
         ["page_size"] = "20",
     },

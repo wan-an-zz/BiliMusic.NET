@@ -80,7 +80,7 @@ public interface ISettingsService
 | 键 | 全局唯一；重复键或引用未声明分区在构造时抛 `InvalidOperationException` |
 | 落盘 | `Set` 立即原子写盘（`.tmp` + Move）；服务不做防抖 |
 | 防抖 | 只在滑杆编辑器里做（300 毫秒），防抖期间不发 `Changed`，提交时发一次 |
-| 数值 | 写入与读取都夹到 `Minimum`/`Maximum` |
+| 数值 | 写入时夹到 `Minimum`/`Maximum`；读取直接返回值或默认值 |
 | 选项 | 不在 `Options` 里的值不生效（`Set` 忽略、读取回落默认值并记日志） |
 | 枚举 | 按名字存（`JsonStringEnumConverter`） |
 | 未知键 | 原样保留到 `legacy`，写回不丢 |

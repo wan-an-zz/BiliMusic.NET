@@ -40,6 +40,9 @@ public partial class DesktopSideNavControl : UserControl
     /// <summary>导航项数量上限，防止异常数据撑爆位置缓存。</summary>
     private const int MaxNavItems = 64;
 
+    /// <summary>覆盖页关闭后，多快到来的索引变化仍算"覆盖页引发的切换"。</summary>
+    private const int OverlayReleaseSuppressMs = 400;
+
     /// <summary>导航项集合，控件按项的 <see cref="NavItem.Group"/> 自行分上方 B 组与底部 A 组渲染。</summary>
     public static readonly StyledProperty<ObservableCollection<NavItem>> ItemsResourceProperty =
         AvaloniaProperty.Register<DesktopSideNavControl, ObservableCollection<NavItem>>(
@@ -85,7 +88,7 @@ public partial class DesktopSideNavControl : UserControl
     private bool _hasExternalSelection;
     private bool _isOverlayOpen;
     private bool _isHandlingIndexChange;
-    private bool _suppressIndexAnimation;
+    private long _suppressIndicatorUntil;
     private CancellationTokenSource? _animationCts;
     private double _lastHeight;
 
@@ -197,8 +200,8 @@ public partial class DesktopSideNavControl : UserControl
         _hasExternalSelection = false;
         _pendingSelectedItem = null;
 
-        // 用户点击一律走正常动画；覆盖页场景由 leavingOverlay 单独判定。
-        _suppressIndexAnimation = false;
+        // 用户点击一律走正常动画；覆盖页场景由选中项变化分支单独判定。
+        _suppressIndicatorUntil = 0;
 
         var previousIndex = SelectedIndex;
         SelectedIndex = index;
@@ -240,9 +243,9 @@ public partial class DesktopSideNavControl : UserControl
 
             // 覆盖页里换导航项：外壳会在下面这一步同步关掉覆盖页；
             // 指示器此时本来就被藏着，应当直接出现在目标图标下，不做滑动或淡入淡出。
-            var leavingOverlay = _isOverlayOpen;
-            var placeImmediately = leavingOverlay || _suppressIndexAnimation;
-            _suppressIndexAnimation = false;
+            var suppressed = Environment.TickCount64 < _suppressIndicatorUntil;
+            _suppressIndicatorUntil = 0;
+            var placeImmediately = _isOverlayOpen || suppressed;
 
             _isHandlingIndexChange = true;
             try
@@ -294,7 +297,7 @@ public partial class DesktopSideNavControl : UserControl
             if (_isOverlayOpen)
             {
                 _animationCts?.Cancel();
-                _suppressIndexAnimation = false;
+                _suppressIndicatorUntil = 0;
                 UpdateSelection();
                 HideIndicator();
             }
@@ -303,9 +306,10 @@ public partial class DesktopSideNavControl : UserControl
                 // 若覆盖页是被导航项切换关掉的，定位交给 SelectedIndex 分支统一落位，避免重复定位产生滑动。
                 ResetIndicatorToSelection();
 
-                // 选中项也可能由外壳（例如 NavigateTo）改成别的导航项：
-                // 这种情况下一次索引变化同样直接落位，避免指示器从旧项滑过去。
-                _suppressIndexAnimation = true;
+                // 选中项也可能由外壳（例如 NavigateTo）在关闭后改成别的导航项：
+                // 这种情况下紧随其后的索引变化同样直接落位，避免指示器从旧项滑过去。
+                // 只在该时间窗内生效：关掉覆盖页却没有伴随切换时，过后的点击照常播动画。
+                _suppressIndicatorUntil = Environment.TickCount64 + OverlayReleaseSuppressMs;
             }
         }
     }
@@ -424,6 +428,7 @@ public partial class DesktopSideNavControl : UserControl
     {
         _hasExternalSelection = false;
         _pendingSelectedItem = null;
+        _suppressIndicatorUntil = 0;
         var previousIndex = SelectedIndex;
         SelectedIndex = index;
 
@@ -563,8 +568,16 @@ public partial class DesktopSideNavControl : UserControl
     {
         _animationCts?.Cancel();
 
-        if (!_indicatorOffsets.ContainsKey(index))
-            CalculateIndicatorPositions();
+        // 外壳没跟着关覆盖页时索引也会变，但指示器必须继续藏着，不能露在覆盖页上面。
+        if (_isOverlayOpen)
+        {
+            HideIndicator();
+            UpdateSelection();
+            return;
+        }
+
+        // 一律重算：窗口尺寸变化后缓存里的偏移已经失效。
+        CalculateIndicatorPositions();
 
         if (Indicator is null)
             return;
@@ -774,9 +787,16 @@ public partial class DesktopSideNavControl : UserControl
             // 从外部选中项回到导航项时不产生跨项平移：临时移除过渡，直接落位。
             var transitions = Indicator.Transitions;
             Indicator.Transitions = null;
-            Indicator.Margin = new Thickness(0, y, 0, 0);
-            Indicator.InvalidateArrange();
-            Indicator.Transitions = transitions;
+            try
+            {
+                Indicator.Margin = new Thickness(0, y, 0, 0);
+                Indicator.InvalidateArrange();
+            }
+            finally
+            {
+                Indicator.Transitions = transitions;
+            }
+
             return;
         }
 

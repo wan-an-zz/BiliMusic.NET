@@ -32,9 +32,15 @@
         <FontFamily x:Key="DefaultFontFamily">fonts:HarmonyOsSans#HarmonyOS Sans SC, fonts:Inter#Inter, $Default</FontFamily>
         <FontFamily x:Key="ContentControlThemeFontFamily">fonts:HarmonyOsSans#HarmonyOS Sans SC, fonts:Inter#Inter, $Default</FontFamily>
 
-        <!-- 覆盖页底色：必须完全不透明，否则会透出底下那一页。
-             与外壳内容卡片同色（白）；将来支持深色主题时只改这一处。 -->
-        <SolidColorBrush x:Key="OverlaySurfaceBrush" Color="#FFFFFFFF"/>
+        <!-- 覆盖页底色：必须完全不透明，否则会透出底下那一页；深浅主题各给一份，随系统主题切换。 -->
+        <ResourceDictionary.ThemeDictionaries>
+            <ResourceDictionary x:Key="Light">
+                <SolidColorBrush x:Key="OverlaySurfaceBrush" Color="#FFFFFFFF"/>
+            </ResourceDictionary>
+            <ResourceDictionary x:Key="Dark">
+                <SolidColorBrush x:Key="OverlaySurfaceBrush" Color="#FF1C1C1E"/>
+            </ResourceDictionary>
+        </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
     </Application.Resources>
 </Application>

@@ -20,7 +20,8 @@ namespace BiliMusicDotNet.Android
 
         protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
         {
-            // Activity / 进程重建时本方法会再次调用：容器只构建一次。
+            // Activity / 进程重建时本方法会再次调用：容器只在没有可用实例时构建。
+            // 退出时 MainActivity 会先把已释放的容器置空，这里才会重建。
             App.Services ??= BuildServices();
 
             return base.CustomizeAppBuilder(builder)
